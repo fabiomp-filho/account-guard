@@ -1,5 +1,9 @@
 # account-guard
 
+[![CI](https://github.com/fabiomp-filho/account-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/fabiomp-filho/account-guard/actions/workflows/ci.yml)
+![Java 21](https://img.shields.io/badge/Java-21-orange)
+![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-brightgreen)
+
 Distributed authentication with login risk analysis, built with Java 21 and Spring Boot 3.
 
 Two services talk through Kafka: **auth-service** signs users in and issues JWTs,
