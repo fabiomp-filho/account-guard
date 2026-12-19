@@ -1,0 +1,267 @@
+package com.fabiomartins.accountguard.bff;
+
+import com.fabiomartins.accountguard.bff.infrastructure.web.EdgeHeaders;
+import jakarta.servlet.http.Cookie;
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.RequestBuilder;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = "spring.autoconfigure.exclude="
+        + "org.springframework.boot.autoconfigure.session.SessionAutoConfiguration,"
+        + "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,"
+        + "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration")
+@AutoConfigureMockMvc
+class WebBffIntegrationTest {
+
+    private static final String LOGIN_PATH = "/api/v1/auth/login";
+    private static final String REFRESH_PATH = "/api/v1/auth/refresh";
+    private static final String LOGOUT_PATH = "/api/v1/auth/logout";
+    private static final String PROFILE_PATH = "/api/v1/users/me";
+    private static final String LOGINS_PATH = "/api/v1/me/logins";
+    private static final String WRONG_PASSWORD = "wrong-password";
+    private static final String BROWSER_USER_AGENT = "Mozilla/5.0 (Test)";
+    private static final String LOOPBACK_IP = "127.0.0.1";
+    private static final String CONTENT_SECURITY_POLICY_HEADER = "Content-Security-Policy";
+    private static final String USER_JSON =
+            "{\"id\":\"6c1b8f8e-3c4e-4c2b-9b0e-5f6d7e8f9a0b\",\"email\":\"jane@example.com\",\"displayName\":\"Jane\",\"createdAt\":\"2026-01-01T10:00:00Z\"}";
+    private static final String LOGINS_JSON =
+            "[{\"deviceId\":\"laptop\",\"ipAddress\":\"203.0.113.10\",\"userAgent\":\"Firefox\",\"occurredAt\":\"2026-01-01T10:00:00Z\",\"riskLevel\":\"HIGH\",\"reasons\":[\"NEW_DEVICE\"]}]";
+
+    private static final MockWebServer backend = new MockWebServer();
+    private static final AtomicLong loginTokenLifetimeSeconds = new AtomicLong(900);
+    private static final List<RecordedRequest> received = new ArrayList<>();
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @BeforeAll
+    static void startBackend() throws IOException {
+        backend.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                String path = request.getPath() == null ? "" : request.getPath();
+                if (path.startsWith(LOGIN_PATH)) {
+                    if (request.getBody().clone().readUtf8().contains(WRONG_PASSWORD)) {
+                        return problem(HttpStatus.UNAUTHORIZED, "Invalid email or password");
+                    }
+                    return json(tokens("access-1", "refresh-1", loginTokenLifetimeSeconds.get()));
+                }
+                if (path.startsWith(REFRESH_PATH)) {
+                    return json(tokens("access-2", "refresh-2", 900));
+                }
+                if (path.startsWith(LOGOUT_PATH)) {
+                    return new MockResponse().setResponseCode(HttpStatus.NO_CONTENT.value());
+                }
+                if (path.startsWith(PROFILE_PATH)) {
+                    return json(USER_JSON);
+                }
+                if (path.startsWith(LOGINS_PATH)) {
+                    return json(LOGINS_JSON);
+                }
+                return new MockResponse().setResponseCode(HttpStatus.NOT_FOUND.value());
+            }
+        });
+        backend.start();
+    }
+
+    @AfterAll
+    static void stopBackend() throws IOException {
+        backend.shutdown();
+    }
+
+    @DynamicPropertySource
+    static void backendProperties(DynamicPropertyRegistry registry) {
+        String backendUri = "http://localhost:" + backend.getPort();
+        registry.add("AUTH_SERVICE_URI", () -> backendUri);
+        registry.add("RISK_SERVICE_URI", () -> backendUri);
+    }
+
+    @BeforeEach
+    void reset() throws InterruptedException {
+        loginTokenLifetimeSeconds.set(900);
+        received.clear();
+        drainBackend();
+    }
+
+    @Test
+    void loginStartsSessionWithoutExposingTokens() throws Exception {
+        Cookie csrf = csrfCookie();
+
+        MvcResult result = mockMvc.perform(loginRequest(csrf, "s3cret-password"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("jane@example.com"))
+                .andExpect(content().string(not(containsString("access-1"))))
+                .andReturn();
+
+        assertThat(result.getRequest().getSession(false)).isNotNull();
+        RecordedRequest login = backendRequest(LOGIN_PATH);
+        assertThat(login.getHeader(EdgeHeaders.X_FORWARDED_FOR)).isEqualTo(LOOPBACK_IP);
+        assertThat(login.getHeader(HttpHeaders.USER_AGENT)).isEqualTo(BROWSER_USER_AGENT);
+    }
+
+    @Test
+    void stateChangingRequestWithoutCsrfTokenIsRejected() throws Exception {
+        mockMvc.perform(post("/bff/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody("s3cret-password")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void accountEndpointsRequireSession() throws Exception {
+        mockMvc.perform(get("/bff/logins")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void invalidCredentialsArePassedThroughWithoutSession() throws Exception {
+        MvcResult result = mockMvc.perform(loginRequest(csrfCookie(), WRONG_PASSWORD))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Invalid email or password"))
+                .andReturn();
+
+        assertThat(result.getRequest().getSession(false)).isNull();
+    }
+
+    @Test
+    void sessionCallsServicesWithAccessToken() throws Exception {
+        MockHttpSession session = signIn();
+
+        mockMvc.perform(get("/bff/logins").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].riskLevel").value("HIGH"));
+
+        assertThat(backendRequest(LOGINS_PATH).getHeader(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer access-1");
+    }
+
+    @Test
+    void expiringAccessTokenIsRefreshedOnce() throws Exception {
+        loginTokenLifetimeSeconds.set(0);
+        MockHttpSession session = signIn();
+
+        mockMvc.perform(get("/bff/logins").session(session)).andExpect(status().isOk());
+        mockMvc.perform(get("/bff/logins").session(session)).andExpect(status().isOk());
+
+        assertThat(backendRequests(REFRESH_PATH)).hasSize(1);
+        assertThat(backendRequests(LOGINS_PATH))
+                .allSatisfy(request -> assertThat(request.getHeader(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer access-2"));
+    }
+
+    @Test
+    void logoutRevokesRefreshTokenAndEndsSession() throws Exception {
+        MockHttpSession session = signIn();
+        Cookie csrf = csrfCookie();
+
+        mockMvc.perform(post("/bff/auth/logout").session(session).cookie(csrf)
+                        .header(EdgeHeaders.CSRF_HEADER, csrf.getValue()))
+                .andExpect(status().isNoContent());
+
+        assertThat(session.isInvalid()).isTrue();
+        assertThat(backendRequest(LOGOUT_PATH).getBody().readUtf8()).contains("refresh-1");
+    }
+
+    @Test
+    void responsesCarryContentSecurityPolicy() throws Exception {
+        mockMvc.perform(get("/bff/session"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(CONTENT_SECURITY_POLICY_HEADER, containsString("script-src 'self'")));
+    }
+
+    private MockHttpSession signIn() throws Exception {
+        MvcResult result = mockMvc.perform(loginRequest(csrfCookie(), "s3cret-password"))
+                .andExpect(status().isOk())
+                .andReturn();
+        return (MockHttpSession) result.getRequest().getSession(false);
+    }
+
+    private Cookie csrfCookie() throws Exception {
+        Cookie cookie = mockMvc.perform(get("/bff/session")).andReturn().getResponse().getCookie(EdgeHeaders.CSRF_COOKIE);
+        assertThat(cookie).as("CSRF cookie issued to the app").isNotNull();
+        return cookie;
+    }
+
+    private static RequestBuilder loginRequest(Cookie csrf, String password) {
+        return post("/bff/auth/login")
+                .cookie(csrf)
+                .header(EdgeHeaders.CSRF_HEADER, csrf.getValue())
+                .header(HttpHeaders.USER_AGENT, BROWSER_USER_AGENT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(loginBody(password));
+    }
+
+    private static String loginBody(String password) {
+        return "{\"email\":\"jane@example.com\",\"password\":\"" + password + "\",\"deviceId\":\"laptop\"}";
+    }
+
+    private static MockResponse json(String body) {
+        return new MockResponse()
+                .setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .setBody(body);
+    }
+
+    private static MockResponse problem(HttpStatus status, String detail) {
+        return new MockResponse()
+                .setResponseCode(status.value())
+                .setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_PROBLEM_JSON_VALUE)
+                .setBody("{\"status\":" + status.value() + ",\"detail\":\"" + detail + "\"}");
+    }
+
+    private static String tokens(String access, String refresh, long expiresIn) {
+        return "{\"accessToken\":\"" + access + "\",\"refreshToken\":\"" + refresh
+                + "\",\"tokenType\":\"Bearer\",\"expiresIn\":" + expiresIn + "}";
+    }
+
+    private static void drainBackend() throws InterruptedException {
+        while (backend.takeRequest(10, TimeUnit.MILLISECONDS) != null) {
+            // discard requests from previous tests
+        }
+    }
+
+    private static List<RecordedRequest> backendRequests(String pathPrefix) throws InterruptedException {
+        RecordedRequest request;
+        while ((request = backend.takeRequest(100, TimeUnit.MILLISECONDS)) != null) {
+            received.add(request);
+        }
+        return received.stream()
+                .filter(recorded -> recorded.getPath() != null && recorded.getPath().startsWith(pathPrefix))
+                .toList();
+    }
+
+    private static RecordedRequest backendRequest(String pathPrefix) throws InterruptedException {
+        List<RecordedRequest> matches = backendRequests(pathPrefix);
+        assertThat(matches).as("request to %s", pathPrefix).isNotEmpty();
+        return matches.getLast();
+    }
+}

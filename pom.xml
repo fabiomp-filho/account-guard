@@ -22,6 +22,7 @@
         <module>auth-service</module>
         <module>risk-service</module>
         <module>api-gateway</module>
+        <module>web-bff</module>
     </modules>
 
     <properties>

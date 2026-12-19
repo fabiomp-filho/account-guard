@@ -1,0 +1,46 @@
+server:
+  port: 8090
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: ACCOUNT_GUARD_SESSION
+        http-only: true
+        same-site: strict
+        # true behind HTTPS; false only for local http
+        secure: ${SESSION_COOKIE_SECURE:false}
+
+spring:
+  application:
+    name: web-bff
+  threads:
+    virtual:
+      enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  session:
+    redis:
+      namespace: account-guard:bff:session
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+
+account-guard:
+  downstream:
+    auth-service-uri: ${AUTH_SERVICE_URI:http://localhost:8081}
+    risk-service-uri: ${RISK_SERVICE_URI:http://localhost:8082}
