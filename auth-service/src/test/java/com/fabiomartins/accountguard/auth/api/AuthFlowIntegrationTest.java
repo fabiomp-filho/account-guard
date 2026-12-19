@@ -26,7 +26,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.fabiomartins.accountguard.auth.infrastructure.observability.TraceIdResponseFilter.TRACE_ID_HEADER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -40,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthFlowIntegrationTest {
 
     private static final String PASSWORD = "s3cret-password";
+    private static final String TRACE_ID_PATTERN = "[0-9a-f]{32}";
 
     @Autowired
     private MockMvc mockMvc;
@@ -104,6 +107,16 @@ class AuthFlowIntegrationTest {
         mockMvc.perform(loginRequest(email, PASSWORD))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+    }
+
+    @Test
+    void everyResponseCarriesTraceIdIncludingSecurityErrors() throws Exception {
+        mockMvc.perform(get("/.well-known/jwks.json"))
+                .andExpect(header().string(TRACE_ID_HEADER, matchesPattern(TRACE_ID_PATTERN)));
+
+        mockMvc.perform(get("/api/v1/users/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(TRACE_ID_HEADER, matchesPattern(TRACE_ID_PATTERN)));
     }
 
     @Test

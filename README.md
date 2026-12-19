@@ -77,6 +77,9 @@ services do not need the extra indirection.
   puts the trace context in a `traceparent` Kafka header, so the HTTP login, the
   published event and its consumption in risk-service show up as a single trace in
   Jaeger. Logs carry the same `traceId` and `spanId`.
+  Every HTTP response returns the trace id in an `X-Trace-Id` header, including 401
+  and 403 errors, so a client report can be matched to its trace. Only the trace id
+  is exposed; span ids and internal details stay server-side.
 - **Virtual threads** are enabled in both services (`spring.threads.virtual.enabled`).
 
 ### Known trade-offs
