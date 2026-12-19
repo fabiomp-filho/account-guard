@@ -1,4 +1,4 @@
-package com.fabiomartins.accountguard.risk.infrastructure.observability;
+package com.fabiomartins.accountguard.gateway.web;
 
 import io.micrometer.tracing.Span;
 import io.micrometer.tracing.Tracer;
@@ -15,19 +15,14 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * Returns the trace id in every response so a client error report can be matched
- * to its trace and logs.
- *
- * <p>Only the trace id is exposed: it is a random value with no meaning outside the
- * tracing backend. Span ids and other internal details stay server-side. The filter
- * runs right after the HTTP observation filter and before Spring Security, so 401
- * and 403 responses carry the header too.
+ * Returns the trace id in {@value EdgeHeaders#TRACE_ID} so a client error report can be
+ * matched to its trace. Only the trace id is exposed; span ids stay server-side.
+ * Runs right after the HTTP observation filter and before Spring Security,
+ * so 401 and 403 responses carry the header too.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class TraceIdResponseFilter extends OncePerRequestFilter {
-
-    public static final String TRACE_ID_HEADER = "X-Trace-Id";
 
     private final ObjectProvider<Tracer> tracer;
 
@@ -41,7 +36,7 @@ public class TraceIdResponseFilter extends OncePerRequestFilter {
         Tracer currentTracer = tracer.getIfAvailable();
         Span span = currentTracer == null ? null : currentTracer.currentSpan();
         if (span != null && !span.isNoop()) {
-            response.setHeader(TRACE_ID_HEADER, span.context().traceId());
+            response.setHeader(EdgeHeaders.TRACE_ID, span.context().traceId());
         }
         chain.doFilter(request, response);
     }

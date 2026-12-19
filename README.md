@@ -6,25 +6,34 @@
 
 Distributed authentication with login risk analysis, built with Java 21 and Spring Boot 3.
 
-Two services talk through Kafka: **auth-service** signs users in and issues JWTs,
-**risk-service** watches every successful login and flags new devices and IP changes,
+Clients reach the system through **api-gateway**, the only public entry point.
+Behind it, **auth-service** signs users in and issues JWTs, and **risk-service**
+watches every successful login through Kafka and flags new devices and IP changes,
 the way identity platforms protect accounts from takeover.
 
 ```mermaid
 flowchart LR
     client([Client app])
-    subgraph auth-service
-        A[REST API] --> PG[(PostgreSQL<br/>users)]
-        A --> R[(Redis<br/>refresh tokens<br/>failed attempts)]
+    subgraph edge [Public]
+        G[api-gateway<br/>JWT check, routing<br/>untrusted header removal]
     end
-    subgraph risk-service
-        L[Kafka listener] --> M[(MongoDB<br/>devices<br/>assessments)]
-        Q[REST API] --> M
+    subgraph internal [Internal network]
+        subgraph auth-service
+            A[REST API] --> PG[(PostgreSQL<br/>users)]
+            A --> R[(Redis<br/>refresh tokens<br/>failed attempts)]
+        end
+        subgraph risk-service
+            L[Kafka listener] --> M[(MongoDB<br/>devices<br/>assessments)]
+            Q[REST API] --> M
+        end
+        K{{Kafka}}
     end
-    client -- login / refresh --> A
-    A -- auth.login-succeeded --> K{{Kafka}}
+    client --> G
+    G -- /api/v1/auth, /api/v1/users --> A
+    G -- /api/v1/me --> Q
+    A -- auth.login-succeeded --> K
     K --> L
-    client -- Bearer JWT --> Q
+    G -. JWKS .-> A
     Q -. JWKS .-> A
 ```
 
@@ -33,7 +42,7 @@ flowchart LR
 | Concern        | Choice                                                         |
 |----------------|----------------------------------------------------------------|
 | Language       | Java 21 (records, virtual threads)                             |
-| Framework      | Spring Boot 3.5, Spring Security, OAuth2 Resource Server       |
+| Framework      | Spring Boot 3.5, Spring Cloud Gateway (MVC), Spring Security, OAuth2 Resource Server |
 | Messaging      | Apache Kafka (KRaft), dead-letter topic                        |
 | Storage        | PostgreSQL + Flyway, Redis, MongoDB                            |
 | Observability  | Actuator, Micrometer, Prometheus endpoint, OpenTelemetry + Jaeger |
@@ -57,6 +66,14 @@ services do not need the extra indirection.
 
 ### Key decisions
 
+- **One public entry point.** Only api-gateway is exposed. It rejects requests without
+  a valid JWT before they reach a service, and the services validate the token again,
+  so a request that bypasses the gateway inside the network is still checked.
+- **The edge decides what clients may send.** The gateway removes `traceparent`,
+  `tracestate`, `baggage`, `Forwarded` and `X-Forwarded-*` from every external request.
+  Clients cannot pick the trace id or fake their IP address: `X-Forwarded-For` is set
+  from the TCP connection only, which matters because risk-service scores logins by IP.
+
 - **Stateless access tokens, stateful refresh tokens.** Access tokens are short-lived
   JWTs signed with RS256. Refresh tokens are opaque, stored in Redis with a TTL and
   **rotated** on every use (`GETDEL`), so a stolen token works at most once.
@@ -77,9 +94,9 @@ services do not need the extra indirection.
   puts the trace context in a `traceparent` Kafka header, so the HTTP login, the
   published event and its consumption in risk-service show up as a single trace in
   Jaeger. Logs carry the same `traceId` and `spanId`.
-  Every HTTP response returns the trace id in an `X-Trace-Id` header, including 401
-  and 403 errors, so a client report can be matched to its trace. Only the trace id
-  is exposed; span ids and internal details stay server-side.
+  The gateway returns the trace id in an `X-Trace-Id` header on every response,
+  including 401 and 403 errors, so a client report can be matched to its trace.
+  Only the trace id is exposed; span ids and internal details stay server-side.
 - **Virtual threads** are enabled in both services (`spring.threads.virtual.enabled`).
 
 ### Known trade-offs
@@ -100,8 +117,7 @@ docker compose up --build
 
 | Service      | URL                    |
 |--------------|------------------------|
-| auth-service | http://localhost:8081  |
-| risk-service | http://localhost:8082  |
+| api-gateway  | http://localhost:8080  |
 | Jaeger UI    | http://localhost:16686 |
 
 ### Kubernetes (kind)
@@ -110,11 +126,12 @@ docker compose up --build
 kind create cluster --name account-guard
 docker build --build-arg SERVICE=auth-service -t account-guard/auth-service:latest .
 docker build --build-arg SERVICE=risk-service -t account-guard/risk-service:latest .
-kind load docker-image account-guard/auth-service:latest account-guard/risk-service:latest --name account-guard
+docker build --build-arg SERVICE=api-gateway -t account-guard/api-gateway:latest .
+kind load docker-image account-guard/auth-service:latest account-guard/risk-service:latest \
+  account-guard/api-gateway:latest --name account-guard
 
 kubectl apply -k k8s/
-kubectl -n account-guard port-forward svc/auth-service 8081:8081
-kubectl -n account-guard port-forward svc/risk-service 8082:8082
+kubectl -n account-guard port-forward svc/api-gateway 8080:8080
 kubectl -n account-guard port-forward svc/jaeger 16686:16686
 ```
 
@@ -128,21 +145,21 @@ are single-node and ephemeral, for local use only.
 
 ```bash
 # Register
-curl -s -X POST localhost:8081/api/v1/auth/register \
+curl -s -X POST localhost:8080/api/v1/auth/register \
   -H 'Content-Type: application/json' \
   -d '{"email":"jane@example.com","password":"s3cret-password","displayName":"Jane"}'
 
 # Login from a phone, then from a laptop
 for device in phone laptop; do
-  curl -s -X POST localhost:8081/api/v1/auth/login \
+  curl -s -X POST localhost:8080/api/v1/auth/login \
     -H 'Content-Type: application/json' \
     -d "{\"email\":\"jane@example.com\",\"password\":\"s3cret-password\",\"deviceId\":\"$device\"}"
 done
 
 # Use the accessToken from the last response
 TOKEN=<accessToken>
-curl -s localhost:8082/api/v1/me/logins -H "Authorization: Bearer $TOKEN"
-curl -s localhost:8082/api/v1/me/devices -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8080/api/v1/me/logins -H "Authorization: Bearer $TOKEN"
+curl -s localhost:8080/api/v1/me/devices -H "Authorization: Bearer $TOKEN"
 ```
 
 The laptop login comes back as `HIGH` risk with reason `NEW_DEVICE`.
@@ -151,6 +168,8 @@ Open Jaeger, pick `auth-service` and find the `POST /api/v1/auth/login` trace: i
 continues into risk-service through the Kafka message.
 
 ## API
+
+All endpoints are called through the gateway at `http://localhost:8080`.
 
 ### auth-service
 
@@ -161,7 +180,7 @@ continues into risk-service through the Kafka message.
 | POST   | `/api/v1/auth/refresh`    | public | Rotates the refresh token            |
 | POST   | `/api/v1/auth/logout`     | public | Revokes a refresh token              |
 | GET    | `/api/v1/users/me`        | JWT    | Current user profile                 |
-| GET    | `/.well-known/jwks.json`  | public | Public signing keys                  |
+| GET    | `/.well-known/jwks.json`  | internal | Public signing keys (not routed by the gateway) |
 
 ### risk-service
 
@@ -181,7 +200,9 @@ Both services expose `/actuator/health` (with liveness and readiness probes) and
 mvn verify
 ```
 
-Unit tests cover the login flow and the risk rules. Integration tests start
+Unit tests cover the login flow and the risk rules. The gateway is tested against a
+mock backend: routing, JWT rejection, trace propagation and removal of forged
+`traceparent` and `X-Forwarded-For` headers. Integration tests start
 PostgreSQL, Redis, MongoDB and Kafka with Testcontainers and check the full flows:
 register → login → protected resource → token rotation, account lockout, event
 publishing, new-device detection and duplicate event handling.

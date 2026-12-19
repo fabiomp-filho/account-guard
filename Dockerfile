@@ -4,9 +4,11 @@ WORKDIR /workspace
 COPY pom.xml .
 COPY auth-service/pom.xml auth-service/
 COPY risk-service/pom.xml risk-service/
+COPY api-gateway/pom.xml api-gateway/
 RUN mvn -B -q dependency:go-offline
 COPY auth-service/src auth-service/src
 COPY risk-service/src risk-service/src
+COPY api-gateway/src api-gateway/src
 ARG SERVICE
 RUN mvn -B -q -pl ${SERVICE} package -DskipTests
 

@@ -8,3 +8,4 @@ resources:
   - infrastructure.yaml
   - auth-service.yaml
   - risk-service.yaml
+  - api-gateway.yaml
