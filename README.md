@@ -36,7 +36,7 @@ flowchart LR
 | Framework      | Spring Boot 3.5, Spring Security, OAuth2 Resource Server       |
 | Messaging      | Apache Kafka (KRaft), dead-letter topic                        |
 | Storage        | PostgreSQL + Flyway, Redis, MongoDB                            |
-| Observability  | Spring Boot Actuator, Micrometer + Prometheus endpoint         |
+| Observability  | Actuator, Micrometer, Prometheus endpoint, OpenTelemetry + Jaeger |
 | Tests          | JUnit 5, Mockito, AssertJ, Testcontainers, Awaitility          |
 | Delivery       | Docker multi-stage build, Docker Compose, GitHub Actions       |
 
@@ -73,6 +73,10 @@ services do not need the extra indirection.
   sent to `auth.login-succeeded.DLT` so a poison message never blocks a partition.
 - **Pure risk rules.** `RiskPolicy` has no framework code:
   new device → `HIGH`, known device from another IP → `MEDIUM`, otherwise `LOW`.
+- **One trace across the Kafka hop.** Micrometer Tracing with the OpenTelemetry bridge
+  puts the trace context in a `traceparent` Kafka header, so the HTTP login, the
+  published event and its consumption in risk-service show up as a single trace in
+  Jaeger. Logs carry the same `traceId` and `spanId`.
 - **Virtual threads** are enabled in both services (`spring.threads.virtual.enabled`).
 
 ### Known trade-offs
@@ -95,6 +99,7 @@ docker compose up --build
 |--------------|------------------------|
 | auth-service | http://localhost:8081  |
 | risk-service | http://localhost:8082  |
+| Jaeger UI    | http://localhost:16686 |
 
 ### Kubernetes (kind)
 
@@ -107,6 +112,7 @@ kind load docker-image account-guard/auth-service:latest account-guard/risk-serv
 kubectl apply -k k8s/
 kubectl -n account-guard port-forward svc/auth-service 8081:8081
 kubectl -n account-guard port-forward svc/risk-service 8082:8082
+kubectl -n account-guard port-forward svc/jaeger 16686:16686
 ```
 
 The manifests in `k8s/` run each service with startup, liveness and readiness probes
@@ -137,6 +143,9 @@ curl -s localhost:8082/api/v1/me/devices -H "Authorization: Bearer $TOKEN"
 ```
 
 The laptop login comes back as `HIGH` risk with reason `NEW_DEVICE`.
+
+Open Jaeger, pick `auth-service` and find the `POST /api/v1/auth/login` trace: it
+continues into risk-service through the Kafka message.
 
 ## API
 
@@ -177,5 +186,4 @@ publishing, new-device detection and duplicate event handling.
 ## Roadmap
 
 - Signing key from a Kubernetes Secret, so auth-service can scale out
-- Distributed tracing across the Kafka hop (Micrometer Tracing + OpenTelemetry)
 - Notify the user on `HIGH` risk logins

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.kafka.KafkaConnectionDetails;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@AutoConfigureObservability
 @Import(TestcontainersConfiguration.class)
 class AuthFlowIntegrationTest {
 
@@ -75,7 +77,7 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
-    void successfulLoginPublishesEvent() throws Exception {
+    void successfulLoginPublishesEventWithTraceContext() throws Exception {
         String email = uniqueEmail();
         register(email);
         login(email, PASSWORD);
@@ -84,6 +86,9 @@ class AuthFlowIntegrationTest {
             consumer.subscribe(List.of(loginTopic));
             ConsumerRecord<String, String> event = pollForEmail(consumer, email);
             assertThat(objectMapper.readTree(event.value()).get("deviceId").asText()).isEqualTo("device-1");
+            assertThat(event.headers().lastHeader("traceparent"))
+                    .as("trace context propagated to consumers")
+                    .isNotNull();
         }
     }
 

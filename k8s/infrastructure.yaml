@@ -119,3 +119,31 @@ spec:
   selector: { app: kafka }
   ports:
     - port: 9092
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: jaeger
+spec:
+  selector:
+    matchLabels: { app: jaeger }
+  template:
+    metadata:
+      labels: { app: jaeger }
+    spec:
+      containers:
+        - name: jaeger
+          image: jaegertracing/jaeger:2.6.0
+          ports:
+            - containerPort: 16686
+            - containerPort: 4318
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: jaeger
+spec:
+  selector: { app: jaeger }
+  ports:
+    - { name: ui, port: 16686 }
+    - { name: otlp-http, port: 4318 }
