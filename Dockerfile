@@ -1,10 +1,12 @@
-# Builds one service of the multi-module project: docker build --build-arg SERVICE=auth-service .
+# Builds one backend service: docker build --build-arg SERVICE=auth-service .
+# web-bff has its own Dockerfile because it also builds the web app.
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
 COPY pom.xml .
 COPY auth-service/pom.xml auth-service/
 COPY risk-service/pom.xml risk-service/
 COPY api-gateway/pom.xml api-gateway/
+COPY web-bff/pom.xml web-bff/
 RUN mvn -B -q dependency:go-offline
 COPY auth-service/src auth-service/src
 COPY risk-service/src risk-service/src

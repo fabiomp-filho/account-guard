@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-bff
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: web-bff }
+  template:
+    metadata:
+      labels: { app: web-bff }
+    spec:
+      containers:
+        - name: web-bff
+          image: account-guard/web-bff:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8090
+          env:
+            - { name: REDIS_HOST, value: redis }
+            - { name: AUTH_SERVICE_URI, value: "http://auth-service:8081" }
+            - { name: RISK_SERVICE_URI, value: "http://risk-service:8082" }
+            - { name: OTLP_TRACING_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
+          resources:
+            requests: { cpu: 250m, memory: 384Mi }
+            limits: { memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8090 }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8090 }
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8090 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-bff
+spec:
+  selector: { app: web-bff }
+  # Sessions live in Redis, so any pod can serve a user. Affinity keeps one browser on
+  # one pod so the per-instance token refresh lock covers its parallel requests.
+  sessionAffinity: ClientIP
+  ports:
+    - port: 8090

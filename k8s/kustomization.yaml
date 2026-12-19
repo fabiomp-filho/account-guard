@@ -9,3 +9,4 @@ resources:
   - auth-service.yaml
   - risk-service.yaml
   - api-gateway.yaml
+  - web-bff.yaml

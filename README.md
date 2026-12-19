@@ -6,16 +6,21 @@
 
 Distributed authentication with login risk analysis, built with Java 21 and Spring Boot 3.
 
-Clients reach the system through **api-gateway**, the only public entry point.
-Behind it, **auth-service** signs users in and issues JWTs, and **risk-service**
-watches every successful login through Kafka and flags new devices and IP changes,
-the way identity platforms protect accounts from takeover.
+**auth-service** signs users in and issues JWTs. **risk-service** watches every
+successful login through Kafka and flags new devices and IP changes, the way identity
+platforms protect accounts from takeover. There are two public entry points:
+**web-bff** for the browser app, which keeps tokens on the server, and
+**api-gateway** for API clients such as mobile apps.
+
+![Account activity page](docs/activity.png)
 
 ```mermaid
 flowchart LR
-    client([Client app])
+    browser([Browser<br/>React app])
+    api([API client<br/>mobile, scripts])
     subgraph edge [Public]
-        G[api-gateway<br/>JWT check, routing<br/>untrusted header removal]
+        B[web-bff<br/>session cookie, CSRF<br/>tokens kept server-side]
+        G[api-gateway<br/>JWT check, routing]
     end
     subgraph internal [Internal network]
         subgraph auth-service
@@ -27,14 +32,17 @@ flowchart LR
             Q[REST API] --> M
         end
         K{{Kafka}}
+        S[(Redis<br/>web sessions)]
     end
-    client --> G
+    browser --> B
+    api --> G
+    B --> A
+    B --> Q
+    B --> S
     G -- /api/v1/auth, /api/v1/users --> A
     G -- /api/v1/me --> Q
     A -- auth.login-succeeded --> K
     K --> L
-    G -. JWKS .-> A
-    Q -. JWKS .-> A
 ```
 
 ## Stack
@@ -47,7 +55,8 @@ flowchart LR
 | Storage        | PostgreSQL + Flyway, Redis, MongoDB                            |
 | Observability  | Actuator, Micrometer, Prometheus endpoint, OpenTelemetry + Jaeger |
 | Tests          | JUnit 5, Mockito, AssertJ, Testcontainers, Awaitility          |
-| Delivery       | Docker multi-stage build, Docker Compose, GitHub Actions       |
+| Web            | React 19, TypeScript, Vite, Ant Design; Spring Session (Redis) in the BFF |
+| Delivery       | Docker multi-stage build, Docker Compose, Kubernetes (kustomize), GitHub Actions |
 
 ## Architecture
 
@@ -66,10 +75,22 @@ services do not need the extra indirection.
 
 ### Key decisions
 
-- **One public entry point.** Only api-gateway is exposed. It rejects requests without
-  a valid JWT before they reach a service, and the services validate the token again,
-  so a request that bypasses the gateway inside the network is still checked.
-- **The edge decides what clients may send.** The gateway removes `traceparent`,
+- **Tokens never reach the browser.** web-bff signs in on the user's behalf and keeps
+  the access and refresh tokens in a Redis-backed session. The browser gets only an
+  `HttpOnly`, `SameSite=Strict` session cookie, so an XSS bug cannot steal a token.
+  The session id is renewed on sign-in (no session fixation), every state-changing
+  request needs a CSRF token sent in a header, and a Content Security Policy only
+  allows the app's own scripts.
+- **Refresh once, even under parallel requests.** The BFF refreshes the access token
+  shortly before it expires. Refresh tokens are single-use, so requests of the same
+  session share a lock (striped `ReentrantLock`, which does not pin virtual threads).
+- **Edges talk to services directly.** The BFF calls the services over the internal
+  network instead of going through the gateway; otherwise every web login would look
+  like it came from the BFF's IP. Both edges forward the real client IP themselves.
+- **Only the edges are exposed.** api-gateway rejects requests without a valid JWT
+  before they reach a service, and the services validate the token again, so a
+  request that bypasses the edges inside the network is still checked.
+- **The edges decide what clients may send.** The gateway removes `traceparent`,
   `tracestate`, `baggage`, `Forwarded` and `X-Forwarded-*` from every external request.
   Clients cannot pick the trace id or fake their IP address: `X-Forwarded-For` is set
   from the TCP connection only, which matters because risk-service scores logins by IP.
@@ -115,10 +136,24 @@ Requirements: Docker. To run outside Docker, Java 21 and Maven.
 docker compose up --build
 ```
 
-| Service      | URL                    |
-|--------------|------------------------|
-| api-gateway  | http://localhost:8080  |
-| Jaeger UI    | http://localhost:16686 |
+| Service             | URL                    |
+|---------------------|------------------------|
+| Web app (web-bff)   | http://localhost:8090  |
+| API (api-gateway)   | http://localhost:8080  |
+| Jaeger UI           | http://localhost:16686 |
+
+Open the web app, create an account and sign in. Sign in again from a private window
+(a new device for the app) and the activity page flags it as high risk.
+
+### Web app development
+
+```bash
+docker compose up --build        # backend
+cd frontend && npm install && BFF_URL=http://localhost:8090 npm run dev
+```
+
+Vite serves the app on http://localhost:5173 and proxies `/bff` to the BFF, so the
+session cookie works the same as in production.
 
 ### Kubernetes (kind)
 
@@ -127,11 +162,13 @@ kind create cluster --name account-guard
 docker build --build-arg SERVICE=auth-service -t account-guard/auth-service:latest .
 docker build --build-arg SERVICE=risk-service -t account-guard/risk-service:latest .
 docker build --build-arg SERVICE=api-gateway -t account-guard/api-gateway:latest .
+docker build -f web-bff/Dockerfile -t account-guard/web-bff:latest .
 kind load docker-image account-guard/auth-service:latest account-guard/risk-service:latest \
-  account-guard/api-gateway:latest --name account-guard
+  account-guard/api-gateway:latest account-guard/web-bff:latest --name account-guard
 
 kubectl apply -k k8s/
 kubectl -n account-guard port-forward svc/api-gateway 8080:8080
+kubectl -n account-guard port-forward svc/web-bff 8090:8090
 kubectl -n account-guard port-forward svc/jaeger 16686:16686
 ```
 
@@ -200,7 +237,10 @@ Both services expose `/actuator/health` (with liveness and readiness probes) and
 mvn verify
 ```
 
-Unit tests cover the login flow and the risk rules. The gateway is tested against a
+Unit tests cover the login flow and the risk rules. The BFF is tested against a mock
+backend: tokens kept out of responses, CSRF enforcement, single refresh of an expiring
+token, logout revoking the refresh token, and the client IP forwarded to auth-service.
+The gateway is tested against a
 mock backend: routing, JWT rejection, trace propagation and removal of forged
 `traceparent` and `X-Forwarded-For` headers. Integration tests start
 PostgreSQL, Redis, MongoDB and Kafka with Testcontainers and check the full flows:

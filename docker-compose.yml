@@ -97,3 +97,18 @@ services:
     depends_on:
       - auth-service
       - risk-service
+
+  web-bff:
+    build:
+      context: .
+      dockerfile: web-bff/Dockerfile
+    ports:
+      - "8090:8090"
+    environment:
+      REDIS_HOST: redis
+      AUTH_SERVICE_URI: http://auth-service:8081
+      RISK_SERVICE_URI: http://risk-service:8082
+      OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
+    depends_on:
+      - auth-service
+      - risk-service
