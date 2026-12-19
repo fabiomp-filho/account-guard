@@ -96,6 +96,25 @@ docker compose up --build
 | auth-service | http://localhost:8081  |
 | risk-service | http://localhost:8082  |
 
+### Kubernetes (kind)
+
+```bash
+kind create cluster --name account-guard
+docker build --build-arg SERVICE=auth-service -t account-guard/auth-service:latest .
+docker build --build-arg SERVICE=risk-service -t account-guard/risk-service:latest .
+kind load docker-image account-guard/auth-service:latest account-guard/risk-service:latest --name account-guard
+
+kubectl apply -k k8s/
+kubectl -n account-guard port-forward svc/auth-service 8081:8081
+kubectl -n account-guard port-forward svc/risk-service 8082:8082
+```
+
+The manifests in `k8s/` run each service with startup, liveness and readiness probes
+and resource limits. risk-service runs 2 replicas that split the topic's partitions
+through the consumer group. auth-service stays at 1 replica because its signing key
+lives in memory; scaling it needs a shared key from a Secret first. Backing services
+are single-node and ephemeral, for local use only.
+
 ### Try it
 
 ```bash
@@ -157,6 +176,6 @@ publishing, new-device detection and duplicate event handling.
 
 ## Roadmap
 
-- Kubernetes manifests with liveness and readiness probes
+- Signing key from a Kubernetes Secret, so auth-service can scale out
 - Distributed tracing across the Kafka hop (Micrometer Tracing + OpenTelemetry)
 - Notify the user on `HIGH` risk logins
