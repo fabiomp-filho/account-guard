@@ -29,6 +29,7 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 public class SecurityConfig {
 
     private static final String AUTH_ENDPOINTS = "/bff/auth/**";
+    private static final String DEVICE_ENDPOINT = "/bff/device";
     private static final String BFF_ENDPOINTS = "/bff/**";
     private static final String CONTENT_SECURITY_POLICY = String.join("; ",
             "default-src 'self'",
@@ -66,7 +67,7 @@ public class SecurityConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.POST, AUTH_ENDPOINTS).permitAll()
+                        .requestMatchers(HttpMethod.POST, AUTH_ENDPOINTS, DEVICE_ENDPOINT).permitAll()
                         .requestMatchers(BFF_ENDPOINTS).authenticated()
                         .anyRequest().permitAll())
                 .exceptionHandling(exceptions -> exceptions

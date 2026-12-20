@@ -8,7 +8,9 @@ Distributed authentication with login risk analysis, built with Java 21 and Spri
 
 **auth-service** signs users in and issues JWTs. **risk-service** watches every
 successful login through Kafka and flags new devices and IP changes, the way identity
-platforms protect accounts from takeover. There are two public entry points:
+platforms protect accounts from takeover. **device-service** recognises browsers
+with a signed cookie and scores each login attempt before the password is checked.
+There are two public entry points:
 **web-bff** for the browser app, which keeps tokens on the server, and
 **api-gateway** for API clients such as mobile apps.
 
@@ -31,6 +33,9 @@ flowchart LR
             L[Kafka listener] --> M[(MongoDB<br/>devices<br/>assessments)]
             Q[REST API] --> M
         end
+        subgraph device-service
+            DV[Identification<br/>and reputation] --> DR[(Redis<br/>devices, counters)]
+        end
         K{{Kafka}}
         S[(Redis<br/>web sessions)]
     end
@@ -39,6 +44,7 @@ flowchart LR
     B --> A
     B --> Q
     B --> S
+    B --> DV
     G -- /api/v1/auth, /api/v1/users --> A
     G -- /api/v1/me --> Q
     A -- auth.login-succeeded --> K
@@ -84,6 +90,20 @@ services do not need the extra indirection.
 - **Refresh once, even under parallel requests.** The BFF refreshes the access token
   shortly before it expires. Refresh tokens are single-use, so requests of the same
   session share a lock (striped `ReentrantLock`, which does not pin virtual threads).
+- **Devices are recognised by the server, not by the browser.** device-service issues a
+  signed device token (`deviceId.issuedAt.keyId.HMAC`) that the BFF keeps in a neutral,
+  `HttpOnly` cookie. Only device-service holds the keys, so a device id cannot be
+  invented or copied into a valid cookie, and risk-service receives a trustworthy id.
+  When the cookie is missing, browser signals help recover the same id: each signal is
+  stored only as a hash, compared one by one (a browser update changes one signal, not
+  the device), and only against devices seen on the same network. Signing keys rotate
+  through the key id; old tokens are re-signed on the next visit.
+- **Pre-login reputation.** Before a password is checked, device-service scores the
+  attempt from Redis counters: device age, failures and distinct accounts per device and
+  per IP, failures per account (distributed attacks). Emails are counted only as keyed
+  hashes. The score maps to a challenge (none, CAPTCHA, step-up) with thresholds that
+  move randomly by a few points, so they cannot be found by probing. Only the decision
+  leaves the service; score and reasons go to logs and metrics.
 - **Edges talk to services directly.** The BFF calls the services over the internal
   network instead of going through the gateway; otherwise every web login would look
   like it came from the BFF's IP. Both edges forward the real client IP themselves.
@@ -168,9 +188,11 @@ kind create cluster --name account-guard
 docker build --build-arg SERVICE=auth-service -t account-guard/auth-service:latest .
 docker build --build-arg SERVICE=risk-service -t account-guard/risk-service:latest .
 docker build --build-arg SERVICE=api-gateway -t account-guard/api-gateway:latest .
+docker build --build-arg SERVICE=device-service -t account-guard/device-service:latest .
 docker build -f web-bff/Dockerfile -t account-guard/web-bff:latest .
 kind load docker-image account-guard/auth-service:latest account-guard/risk-service:latest \
-  account-guard/api-gateway:latest account-guard/web-bff:latest --name account-guard
+  account-guard/api-gateway:latest account-guard/web-bff:latest account-guard/device-service:latest \
+  --name account-guard
 
 kubectl apply -k k8s/
 kubectl -n account-guard port-forward svc/api-gateway 8080:8080
@@ -246,7 +268,10 @@ mvn verify
 Unit tests cover the login flow and the risk rules. The BFF is tested against a mock
 backend: tokens kept out of responses, CSRF enforcement, single refresh of an expiring
 token, logout revoking the refresh token, and the client IP forwarded to auth-service.
-The gateway is tested against a
+device-service has unit tests for token signing and key rotation, fingerprint
+similarity and the reputation rules, and an integration test against Redis: same id
+from the cookie, re-identification on the same network only, forged tokens rejected,
+and escalation under credential stuffing. The gateway is tested against a
 mock backend: routing, JWT rejection, trace propagation and removal of forged
 `traceparent` and `X-Forwarded-For` headers. Integration tests start
 PostgreSQL, Redis, MongoDB and Kafka with Testcontainers and check the full flows:

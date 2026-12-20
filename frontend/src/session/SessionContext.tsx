@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { accountApi, type UserProfile } from '../api/account';
+import { identifyDevice } from '../device/signals';
 
 interface SessionState {
   user: UserProfile | null;
@@ -16,8 +17,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    accountApi
-      .session()
+    identifyDevice()
+      .then(() => accountApi.session())
       .then(setUser)
       .catch(() => setUser(null))
       .finally(() => setLoading(false));

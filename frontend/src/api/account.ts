@@ -12,6 +12,7 @@ export interface UserProfile {
 
 export interface LoginActivity {
   deviceId: string;
+  currentDevice: boolean;
   ipAddress: string;
   userAgent: string | null;
   occurredAt: string;
@@ -21,22 +22,11 @@ export interface LoginActivity {
 
 export interface KnownDevice {
   deviceId: string;
+  currentDevice: boolean;
   lastIpAddress: string;
   lastUserAgent: string | null;
   firstSeenAt: string;
   lastSeenAt: string;
-}
-
-const DEVICE_ID_STORAGE_KEY = 'account-guard.device-id';
-
-/** Stable id for this browser, generated once. It identifies the device, it is not a secret. */
-export function deviceId(): string {
-  let id = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
-  }
-  return id;
 }
 
 export const accountApi = {
@@ -44,7 +34,7 @@ export const accountApi = {
   login: (email: string, password: string) =>
     request<UserProfile>('/bff/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password, deviceId: deviceId() }),
+      body: JSON.stringify({ email, password }),
     }),
   register: (displayName: string, email: string, password: string) =>
     request<void>('/bff/auth/register', {

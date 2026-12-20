@@ -8,6 +8,7 @@ import org.springframework.validation.annotation.Validated;
 @ConfigurationProperties(prefix = "account-guard.downstream")
 public record DownstreamProperties(
         @NotBlank String authServiceUri,
-        @NotBlank String riskServiceUri
+        @NotBlank String riskServiceUri,
+        @NotBlank String deviceServiceUri
 ) {
 }

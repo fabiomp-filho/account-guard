@@ -1,0 +1,63 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: device-service
+  threads:
+    virtual:
+      enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+
+account-guard:
+  device-token:
+    # Development keys. In production they come from a secret store.
+    keys:
+      k1: ${DEVICE_TOKEN_KEY_K1:dev-only-device-token-key-change-me}
+    current-key: k1
+    renew-after: 7d
+  identification:
+    similarity-threshold: 0.85
+    minimum-shared-signals: 4
+  reputation:
+    short-window: 15m
+    long-window: 1h
+    account-key-secret: ${ACCOUNT_KEY_SECRET:dev-only-account-key-secret-change-me}
+    rules:
+      new-device-age: 1h
+      new-device-weight: 15
+      device-failure-weight: 8
+      device-failure-cap: 40
+      free-device-accounts: 2
+      device-account-weight: 15
+      device-account-cap: 45
+      network-failure-weight: 3
+      network-failure-cap: 30
+      free-network-accounts: 5
+      network-account-weight: 5
+      network-account-cap: 30
+      free-account-failures: 3
+      account-failure-weight: 5
+      account-failure-cap: 25
+      captcha-threshold: 30
+      step-up-threshold: 70
+      threshold-jitter: 5

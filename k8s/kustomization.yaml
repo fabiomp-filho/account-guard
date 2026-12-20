@@ -10,3 +10,12 @@ resources:
   - risk-service.yaml
   - api-gateway.yaml
   - web-bff.yaml
+  - device-service.yaml
+
+# Development values only. In a real cluster these come from a secret manager
+# (External Secrets, Sealed Secrets, Vault), never from the repository.
+secretGenerator:
+  - name: device-service-secrets
+    literals:
+      - DEVICE_TOKEN_KEY_K1=dev-only-device-token-key-change-me
+      - ACCOUNT_KEY_SECRET=dev-only-account-key-secret-change-me

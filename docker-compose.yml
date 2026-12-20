@@ -98,6 +98,17 @@ services:
       - auth-service
       - risk-service
 
+  device-service:
+    build:
+      context: .
+      args:
+        SERVICE: device-service
+    environment:
+      REDIS_HOST: redis
+      OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
+    depends_on:
+      - redis
+
   web-bff:
     build:
       context: .
@@ -108,7 +119,9 @@ services:
       REDIS_HOST: redis
       AUTH_SERVICE_URI: http://auth-service:8081
       RISK_SERVICE_URI: http://risk-service:8082
+      DEVICE_SERVICE_URI: http://device-service:8083
       OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
     depends_on:
       - auth-service
       - risk-service
+      - device-service

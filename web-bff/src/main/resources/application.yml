@@ -44,3 +44,8 @@ account-guard:
   downstream:
     auth-service-uri: ${AUTH_SERVICE_URI:http://localhost:8081}
     risk-service-uri: ${RISK_SERVICE_URI:http://localhost:8082}
+    device-service-uri: ${DEVICE_SERVICE_URI:http://localhost:8083}
+  device-cookie:
+    name: agd
+    secure: ${DEVICE_COOKIE_SECURE:false}
+    max-age: 400d

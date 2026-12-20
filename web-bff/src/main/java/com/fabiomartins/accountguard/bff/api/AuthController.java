@@ -5,9 +5,11 @@ import com.fabiomartins.accountguard.bff.api.dto.RegisterRequest;
 import com.fabiomartins.accountguard.bff.application.LoginCommand;
 import com.fabiomartins.accountguard.bff.application.SignInService;
 import com.fabiomartins.accountguard.bff.application.SignedInUser;
+import com.fabiomartins.accountguard.bff.infrastructure.client.DeviceIdentity;
 import com.fabiomartins.accountguard.bff.infrastructure.client.UserProfile;
 import com.fabiomartins.accountguard.bff.infrastructure.session.SessionAuthenticator;
 import com.fabiomartins.accountguard.bff.infrastructure.session.SessionTokenStore;
+import com.fabiomartins.accountguard.bff.infrastructure.web.DeviceCookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -31,13 +33,16 @@ public class AuthController {
     private final SignInService signInService;
     private final SessionAuthenticator sessionAuthenticator;
     private final SessionTokenStore tokenStore;
+    private final DeviceCookie deviceCookie;
 
     public AuthController(SignInService signInService,
                           SessionAuthenticator sessionAuthenticator,
-                          SessionTokenStore tokenStore) {
+                          SessionTokenStore tokenStore,
+                          DeviceCookie deviceCookie) {
         this.signInService = signInService;
         this.sessionAuthenticator = sessionAuthenticator;
         this.tokenStore = tokenStore;
+        this.deviceCookie = deviceCookie;
     }
 
     /** Same answer whether or not the email already had an account. */
@@ -54,11 +59,13 @@ public class AuthController {
         LoginCommand command = new LoginCommand(
                 request.email(),
                 request.password(),
-                request.deviceId(),
+                deviceCookie.read(httpRequest).orElse(null),
                 httpRequest.getRemoteAddr(),
                 httpRequest.getHeader(HttpHeaders.USER_AGENT));
         SignedInUser user = signInService.login(command);
-        sessionAuthenticator.signIn(httpRequest, httpResponse, user.profile(), user.tokens());
+        sessionAuthenticator.signIn(httpRequest, httpResponse, user.profile(), user.tokens(),
+                user.device().map(DeviceIdentity::deviceId));
+        user.device().ifPresent(device -> deviceCookie.writeIfChanged(httpRequest, httpResponse, device.token()));
         return user.profile();
     }
 

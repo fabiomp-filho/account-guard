@@ -12,6 +12,8 @@ import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Starts and ends the browser session after auth-service accepted the credentials.
@@ -21,16 +23,22 @@ public class SessionAuthenticator {
 
     private final SecurityContextRepository securityContextRepository;
     private final SessionTokenStore tokenStore;
+    private final SessionDeviceStore deviceStore;
     private final SecurityContextHolderStrategy contextHolder = SecurityContextHolder.getContextHolderStrategy();
 
-    public SessionAuthenticator(SecurityContextRepository securityContextRepository, SessionTokenStore tokenStore) {
+    public SessionAuthenticator(SecurityContextRepository securityContextRepository,
+                                SessionTokenStore tokenStore,
+                                SessionDeviceStore deviceStore) {
         this.securityContextRepository = securityContextRepository;
         this.tokenStore = tokenStore;
+        this.deviceStore = deviceStore;
     }
 
-    public void signIn(HttpServletRequest request, HttpServletResponse response, UserProfile user, TokenSession tokens) {
+    public void signIn(HttpServletRequest request, HttpServletResponse response,
+                       UserProfile user, TokenSession tokens, Optional<UUID> deviceId) {
         HttpSession session = renewSession(request);
         tokenStore.save(session, tokens);
+        deviceId.ifPresent(id -> deviceStore.save(session, id));
 
         SecurityContext context = contextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(user.id().toString(), null, List.of()));

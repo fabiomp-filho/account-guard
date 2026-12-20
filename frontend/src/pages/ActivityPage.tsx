@@ -1,7 +1,7 @@
 import { Alert, Button, Empty, Grid, Layout, Table, Tooltip, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
-import { accountApi, deviceId, type KnownDevice, type LoginActivity } from '../api/account';
+import { accountApi, type KnownDevice, type LoginActivity } from '../api/account';
 import { ApiError } from '../api/http';
 import { AppHeader } from '../components/AppHeader';
 import { RiskTag } from '../components/RiskTag';
@@ -12,11 +12,10 @@ import { palette } from '../theme';
 const CONTENT_MAX_WIDTH = 1120;
 const { useBreakpoint } = Grid;
 
-function DeviceName({ id }: { id: string }) {
-  const isThisDevice = id === deviceId();
+function DeviceName({ id, current }: { id: string; current: boolean }) {
   return (
     <Tooltip title={id}>
-      <span>{isThisDevice ? 'This browser' : shortDeviceId(id)}</span>
+      <span>{current ? 'This browser' : shortDeviceId(id)}</span>
     </Tooltip>
   );
 }
@@ -31,7 +30,7 @@ function When({ iso }: { iso: string }) {
 
 const loginColumns: TableColumnsType<LoginActivity> = [
   { title: 'When', dataIndex: 'occurredAt', render: (iso: string) => <When iso={iso} />, width: 160 },
-  { title: 'Device', dataIndex: 'deviceId', render: (id: string) => <DeviceName id={id} /> },
+  { title: 'Device', key: 'device', render: (_, login) => <DeviceName id={login.deviceId} current={login.currentDevice} /> },
   { title: 'IP address', dataIndex: 'ipAddress', className: 'tabular' },
   {
     title: 'Browser',
@@ -51,7 +50,7 @@ const loginColumns: TableColumnsType<LoginActivity> = [
 ];
 
 const deviceColumns: TableColumnsType<KnownDevice> = [
-  { title: 'Device', dataIndex: 'deviceId', render: (id: string) => <DeviceName id={id} /> },
+  { title: 'Device', key: 'device', render: (_, device) => <DeviceName id={device.deviceId} current={device.currentDevice} /> },
   {
     title: 'Browser',
     dataIndex: 'lastUserAgent',
@@ -73,7 +72,7 @@ function LatestSignIn({ login }: { login: LoginActivity | undefined }) {
       </Typography.Title>
     );
   }
-  const device = login.deviceId === deviceId() ? 'this browser' : `device ${shortDeviceId(login.deviceId)}`;
+  const device = login.currentDevice ? 'this browser' : `device ${shortDeviceId(login.deviceId)}`;
   return (
     <>
       <Typography.Title level={1} style={{ fontSize: headlineSize, fontWeight: 500, margin: 0, lineHeight: 1.35 }}>

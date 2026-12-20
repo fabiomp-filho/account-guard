@@ -7,10 +7,12 @@ COPY auth-service/pom.xml auth-service/
 COPY risk-service/pom.xml risk-service/
 COPY api-gateway/pom.xml api-gateway/
 COPY web-bff/pom.xml web-bff/
+COPY device-service/pom.xml device-service/
 RUN mvn -B -q dependency:go-offline
 COPY auth-service/src auth-service/src
 COPY risk-service/src risk-service/src
 COPY api-gateway/src api-gateway/src
+COPY device-service/src device-service/src
 ARG SERVICE
 RUN mvn -B -q -pl ${SERVICE} package -DskipTests
 

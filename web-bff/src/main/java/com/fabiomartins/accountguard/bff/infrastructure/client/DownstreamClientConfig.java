@@ -27,6 +27,11 @@ public class DownstreamClientConfig {
         return build(builder, properties.riskServiceUri());
     }
 
+    @Bean
+    public RestClient deviceServiceRestClient(RestClient.Builder builder, DownstreamProperties properties) {
+        return build(builder, properties.deviceServiceUri());
+    }
+
     private static RestClient build(RestClient.Builder builder, String baseUrl) {
         return builder.clone()
                 .baseUrl(baseUrl)

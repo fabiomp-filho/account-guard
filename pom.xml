@@ -23,6 +23,7 @@
         <module>risk-service</module>
         <module>api-gateway</module>
         <module>web-bff</module>
+        <module>device-service</module>
     </modules>
 
     <properties>

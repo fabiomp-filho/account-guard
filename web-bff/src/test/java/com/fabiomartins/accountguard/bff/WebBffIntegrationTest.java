@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -51,6 +51,12 @@ class WebBffIntegrationTest {
     private static final String LOGOUT_PATH = "/api/v1/auth/logout";
     private static final String PROFILE_PATH = "/api/v1/users/me";
     private static final String LOGINS_PATH = "/api/v1/me/logins";
+    private static final String IDENTIFY_PATH = "/internal/v1/devices/identify";
+    private static final String ASSESSMENT_PATH = "/internal/v1/login-assessments";
+    private static final String OUTCOME_PATH = "/internal/v1/login-outcomes";
+    private static final String DEVICE_COOKIE = "agd";
+    private static final String DEVICE_ID = "7d4c2a10-8f3e-4b6a-9c1d-2e5f6a7b8c9d";
+    private static final String DEVICE_TOKEN = DEVICE_ID + ".1766248800.k1.signature";
     private static final String WRONG_PASSWORD = "wrong-password";
     private static final String BROWSER_USER_AGENT = "Mozilla/5.0 (Test)";
     private static final String LOOPBACK_IP = "127.0.0.1";
@@ -58,7 +64,7 @@ class WebBffIntegrationTest {
     private static final String USER_JSON =
             "{\"id\":\"6c1b8f8e-3c4e-4c2b-9b0e-5f6d7e8f9a0b\",\"email\":\"jane@example.com\",\"displayName\":\"Jane\",\"createdAt\":\"2026-01-01T10:00:00Z\"}";
     private static final String LOGINS_JSON =
-            "[{\"deviceId\":\"laptop\",\"ipAddress\":\"203.0.113.10\",\"userAgent\":\"Firefox\",\"occurredAt\":\"2026-01-01T10:00:00Z\",\"riskLevel\":\"HIGH\",\"reasons\":[\"NEW_DEVICE\"]}]";
+            "[{\"deviceId\":\"" + DEVICE_ID + "\",\"ipAddress\":\"203.0.113.10\",\"userAgent\":\"Firefox\",\"occurredAt\":\"2026-01-01T10:00:00Z\",\"riskLevel\":\"HIGH\",\"reasons\":[\"NEW_DEVICE\"]}]";
 
     private static final MockWebServer backend = new MockWebServer();
     private static final AtomicLong loginTokenLifetimeSeconds = new AtomicLong(900);
@@ -91,6 +97,15 @@ class WebBffIntegrationTest {
                 if (path.startsWith(LOGINS_PATH)) {
                     return json(LOGINS_JSON);
                 }
+                if (path.startsWith(IDENTIFY_PATH)) {
+                    return json("{\"deviceId\":\"" + DEVICE_ID + "\",\"token\":\"" + DEVICE_TOKEN + "\"}");
+                }
+                if (path.startsWith(ASSESSMENT_PATH)) {
+                    return json("{\"challenge\":\"NONE\"}");
+                }
+                if (path.startsWith(OUTCOME_PATH)) {
+                    return new MockResponse().setResponseCode(HttpStatus.NO_CONTENT.value());
+                }
                 return new MockResponse().setResponseCode(HttpStatus.NOT_FOUND.value());
             }
         });
@@ -107,6 +122,7 @@ class WebBffIntegrationTest {
         String backendUri = "http://localhost:" + backend.getPort();
         registry.add("AUTH_SERVICE_URI", () -> backendUri);
         registry.add("RISK_SERVICE_URI", () -> backendUri);
+        registry.add("DEVICE_SERVICE_URI", () -> backendUri);
     }
 
     @BeforeEach
@@ -130,6 +146,36 @@ class WebBffIntegrationTest {
         RecordedRequest login = backendRequest(LOGIN_PATH);
         assertThat(login.getHeader(EdgeHeaders.X_FORWARDED_FOR)).isEqualTo(LOOPBACK_IP);
         assertThat(login.getHeader(HttpHeaders.USER_AGENT)).isEqualTo(BROWSER_USER_AGENT);
+        assertThat(login.getBody().readUtf8()).as("device id comes from device-service").contains(DEVICE_ID);
+        assertThat(result.getResponse().getHeader(HttpHeaders.SET_COOKIE))
+                .contains(DEVICE_COOKIE + "=" + DEVICE_TOKEN).contains("HttpOnly");
+        assertThat(backendRequest(OUTCOME_PATH).getBody().readUtf8()).contains("\"success\":true");
+    }
+
+    @Test
+    void deviceEndpointSetsSignedCookieWithoutExposingTheId() throws Exception {
+        Cookie csrf = csrfCookie();
+
+        MvcResult result = mockMvc.perform(post("/bff/device")
+                        .cookie(csrf)
+                        .header(EdgeHeaders.CSRF_HEADER, csrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"signals\":{\"timezone\":\"America/Fortaleza\"}}"))
+                .andExpect(status().isNoContent())
+                .andReturn();
+
+        assertThat(result.getResponse().getContentAsString()).isEmpty();
+        assertThat(result.getResponse().getHeader(HttpHeaders.SET_COOKIE)).contains(DEVICE_COOKIE + "=" + DEVICE_TOKEN);
+        assertThat(backendRequest(IDENTIFY_PATH).getBody().readUtf8()).contains(LOOPBACK_IP).contains("America/Fortaleza");
+    }
+
+    @Test
+    void presentedDeviceCookieIsVerifiedByDeviceService() throws Exception {
+        mockMvc.perform(loginRequest(csrfCookie(), "s3cret-password").cookie(new Cookie(DEVICE_COOKIE, DEVICE_TOKEN)))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+
+        assertThat(backendRequest(IDENTIFY_PATH).getBody().readUtf8()).contains(DEVICE_TOKEN);
     }
 
     @Test
@@ -153,6 +199,7 @@ class WebBffIntegrationTest {
                 .andReturn();
 
         assertThat(result.getRequest().getSession(false)).isNull();
+        assertThat(backendRequest(OUTCOME_PATH).getBody().readUtf8()).contains("\"success\":false");
     }
 
     @Test
@@ -161,7 +208,8 @@ class WebBffIntegrationTest {
 
         mockMvc.perform(get("/bff/logins").session(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].riskLevel").value("HIGH"));
+                .andExpect(jsonPath("$[0].riskLevel").value("HIGH"))
+                .andExpect(jsonPath("$[0].currentDevice").value(true));
 
         assertThat(backendRequest(LOGINS_PATH).getHeader(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer access-1");
     }
@@ -212,7 +260,7 @@ class WebBffIntegrationTest {
         return cookie;
     }
 
-    private static RequestBuilder loginRequest(Cookie csrf, String password) {
+    private static MockHttpServletRequestBuilder loginRequest(Cookie csrf, String password) {
         return post("/bff/auth/login")
                 .cookie(csrf)
                 .header(EdgeHeaders.CSRF_HEADER, csrf.getValue())
@@ -222,7 +270,7 @@ class WebBffIntegrationTest {
     }
 
     private static String loginBody(String password) {
-        return "{\"email\":\"jane@example.com\",\"password\":\"" + password + "\",\"deviceId\":\"laptop\"}";
+        return "{\"email\":\"jane@example.com\",\"password\":\"" + password + "\"}";
     }
 
     private static MockResponse json(String body) {
