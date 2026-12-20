@@ -154,9 +154,12 @@ services do not need the extra indirection.
   emails are checked against a placeholder BCrypt hash so timing does not reveal which
   accounts exist. Registration always answers `202` with no body, even when the email
   is taken (the original account is left untouched).
-- **Event contract, not shared code.** Each service owns its copy of
-  `LoginSucceededEvent`; the consumer ignores unknown fields so the producer can
-  evolve freely. Events are keyed by user id to keep per-user ordering.
+- **Event contracts, not shared code.** Each service owns its copy of the events it
+  publishes or reads. The `contracts/` folder holds one example message per topic: the
+  producer tests that it serializes to exactly that shape, and every consumer tests
+  that it can read it. Event JSON is fixed explicitly (ISO-8601 dates, no Java type
+  headers) instead of relying on library defaults. Consumers ignore unknown fields, so
+  producers can add fields freely. Events are keyed by user id to keep per-user ordering.
 - **At-least-once and idempotent.** The consumer stores the `eventId` with a unique
   index and skips redelivered events. Failing records are retried 3 times and then
   sent to `auth.login-succeeded.DLT` so a poison message never blocks a partition.

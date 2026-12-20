@@ -27,10 +27,9 @@ spring:
     producer:
       acks: all
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # value serializer: EventJson (see KafkaEventSerializationConfig)
       properties:
         enable.idempotence: true
-        spring.json.add.type.headers: false
 
 management:
   endpoints:

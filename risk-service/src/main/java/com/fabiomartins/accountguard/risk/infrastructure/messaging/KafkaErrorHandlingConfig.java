@@ -11,7 +11,6 @@ import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.serializer.DelegatingByTypeSerializer;
-import org.springframework.kafka.support.serializer.JsonSerializer;
 import org.springframework.util.backoff.FixedBackOff;
 
 import java.util.LinkedHashMap;
@@ -39,7 +38,7 @@ public class KafkaErrorHandlingConfig {
     private static KafkaTemplate<String, Object> deadLetterTemplate(ProducerFactory<?, ?> producerFactory) {
         Map<Class<?>, Serializer<?>> serializers = new LinkedHashMap<>();
         serializers.put(byte[].class, new ByteArraySerializer());
-        serializers.put(Object.class, new JsonSerializer<>());
+        serializers.put(Object.class, EventJson.serializer());
 
         DefaultKafkaProducerFactory<String, Object> deadLetterFactory = new DefaultKafkaProducerFactory<>(
                 producerFactory.getConfigurationProperties(),

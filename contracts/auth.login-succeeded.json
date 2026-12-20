@@ -1,0 +1,9 @@
+{
+  "eventId": "3f2b8c1e-7a4d-4e9b-9c2a-1d5e6f7a8b9c",
+  "userId": "6c1b8f8e-3c4e-4c2b-9b0e-5f6d7e8f9a0b",
+  "email": "alice@example.com",
+  "deviceId": "7d4c2a10-8f3e-4b6a-9c1d-2e5f6a7b8c9d",
+  "ipAddress": "201.17.88.140",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0",
+  "occurredAt": "2026-12-20T18:00:00Z"
+}
