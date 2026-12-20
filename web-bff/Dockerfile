@@ -1,5 +1,5 @@
 # Builds the web app and the BFF that serves it: docker build -f web-bff/Dockerfile .
-FROM node:22-alpine AS frontend
+FROM node:26-alpine AS frontend
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
