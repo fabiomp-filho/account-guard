@@ -5,6 +5,8 @@ import com.fabiomartins.accountguard.risk.domain.LoginAssessment;
 import com.fabiomartins.accountguard.risk.domain.RiskEvaluation;
 import com.fabiomartins.accountguard.risk.domain.RiskLevel;
 import com.fabiomartins.accountguard.risk.domain.RiskPolicy;
+import com.fabiomartins.accountguard.risk.infrastructure.messaging.LoginFlaggedEvent;
+import com.fabiomartins.accountguard.risk.infrastructure.messaging.LoginFlaggedPublisher;
 import com.fabiomartins.accountguard.risk.infrastructure.persistence.KnownDeviceRepository;
 import com.fabiomartins.accountguard.risk.infrastructure.persistence.LoginAssessmentRepository;
 import org.slf4j.Logger;
@@ -21,10 +23,14 @@ public class LoginRiskService {
 
     private final LoginAssessmentRepository assessmentRepository;
     private final KnownDeviceRepository deviceRepository;
+    private final LoginFlaggedPublisher flaggedPublisher;
 
-    public LoginRiskService(LoginAssessmentRepository assessmentRepository, KnownDeviceRepository deviceRepository) {
+    public LoginRiskService(LoginAssessmentRepository assessmentRepository,
+                            KnownDeviceRepository deviceRepository,
+                            LoginFlaggedPublisher flaggedPublisher) {
         this.assessmentRepository = assessmentRepository;
         this.deviceRepository = deviceRepository;
+        this.flaggedPublisher = flaggedPublisher;
     }
 
     /**
@@ -56,6 +62,9 @@ public class LoginRiskService {
 
         if (evaluation.level() == RiskLevel.HIGH) {
             log.warn("High risk login for user {}: {}", login.userId(), evaluation.reasons());
+            flaggedPublisher.publish(new LoginFlaggedEvent(
+                    login.eventId(), login.userId(), login.email(), login.deviceId(), login.ipAddress(),
+                    login.userAgent(), login.occurredAt(), evaluation.reasons()));
         }
         return Optional.of(assessment);
     }

@@ -6,6 +6,7 @@ import { ApiError } from '../api/http';
 import { useInvisibleCaptcha } from '../captcha/useInvisibleCaptcha';
 import { AuthLayout } from '../components/AuthLayout';
 import { useSession } from '../session/SessionContext';
+import { VerifyCodeStep } from './VerifyCodeStep';
 
 interface LoginForm {
   email: string;
@@ -33,6 +34,7 @@ export function LoginPage() {
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [captchaSiteKey, setCaptchaSiteKey] = useState<string>();
+  const [pendingEmail, setPendingEmail] = useState<string>();
   const captcha = useInvisibleCaptcha(captchaSiteKey);
 
   useEffect(() => {
@@ -45,7 +47,11 @@ export function LoginPage() {
     setError(undefined);
     setSubmitting(true);
     try {
-      await signIn(email, password, await captcha.takeToken());
+      const outcome = await signIn(email, password, await captcha.takeToken());
+      if (outcome === 'verification-required') {
+        setPendingEmail(email);
+        return;
+      }
       navigate('/', { replace: true });
     } catch (signInError) {
       setError(loginErrorMessage(signInError));
@@ -56,26 +62,39 @@ export function LoginPage() {
   };
 
   return (
-    <AuthLayout title="Sign in">
-      {registeredEmail && !error && (
-        <Alert type="info" showIcon style={{ marginBottom: 24 }} title="Sign in with the password you just chose." />
+    <AuthLayout title={pendingEmail ? 'Check your email' : 'Sign in'}>
+      {pendingEmail && (
+        <VerifyCodeStep
+          email={pendingEmail}
+          onVerified={() => navigate('/', { replace: true })}
+          onRestart={(message) => {
+            setPendingEmail(undefined);
+            setError(message);
+          }}
+        />
       )}
-      {error && <Alert type="error" showIcon style={{ marginBottom: 24 }} title={error} />}
-      <Form<LoginForm> layout="vertical" requiredMark={false} onFinish={onFinish} initialValues={{ email: registeredEmail }}>
-        <Form.Item name="email" label="Email" rules={[{ required: true, message: 'Enter your email.' }]}>
-          <Input type="email" autoComplete="email" size="large" autoFocus={!registeredEmail} />
-        </Form.Item>
-        <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password.' }]}>
-          <Input.Password autoComplete="current-password" size="large" autoFocus={Boolean(registeredEmail)} />
-        </Form.Item>
-        <div ref={captcha.containerRef} />
-        <Button type="primary" htmlType="submit" size="large" block loading={submitting}>
-          Sign in
-        </Button>
-      </Form>
-      <Typography.Paragraph style={{ marginTop: 24 }}>
-        New here? <Link to="/register">Create an account</Link>
-      </Typography.Paragraph>
+      {/* Kept mounted while the code is entered, so the CAPTCHA widget survives a restart */}
+      <div hidden={Boolean(pendingEmail)}>
+        {registeredEmail && !error && (
+          <Alert type="info" showIcon style={{ marginBottom: 24 }} title="Sign in with the password you just chose." />
+        )}
+        {error && <Alert type="error" showIcon style={{ marginBottom: 24 }} title={error} />}
+        <Form<LoginForm> layout="vertical" requiredMark={false} onFinish={onFinish} initialValues={{ email: registeredEmail }}>
+          <Form.Item name="email" label="Email" rules={[{ required: true, message: 'Enter your email.' }]}>
+            <Input type="email" autoComplete="email" size="large" autoFocus={!registeredEmail} />
+          </Form.Item>
+          <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password.' }]}>
+            <Input.Password autoComplete="current-password" size="large" autoFocus={Boolean(registeredEmail)} />
+          </Form.Item>
+          <div ref={captcha.containerRef} />
+          <Button type="primary" htmlType="submit" size="large" block loading={submitting}>
+            Sign in
+          </Button>
+        </Form>
+        <Typography.Paragraph style={{ marginTop: 24 }}>
+          New here? <Link to="/register">Create an account</Link>
+        </Typography.Paragraph>
+      </div>
     </AuthLayout>
   );
 }

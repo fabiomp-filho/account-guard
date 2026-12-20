@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { accountApi, type UserProfile } from '../api/account';
+import { accountApi, needsVerification, type UserProfile } from '../api/account';
 import { identifyDevice } from '../device/signals';
+
+export type SignInOutcome = 'signed-in' | 'verification-required';
 
 interface SessionState {
   user: UserProfile | null;
   loading: boolean;
-  signIn: (email: string, password: string, captchaToken: string | undefined) => Promise<void>;
+  signIn: (email: string, password: string, captchaToken: string | undefined) => Promise<SignInOutcome>;
+  verifyCode: (code: string) => Promise<void>;
   signOut: () => Promise<void>;
   expire: () => void;
 }
@@ -25,7 +28,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(async (email: string, password: string, captchaToken: string | undefined) => {
-    setUser(await accountApi.login(email, password, captchaToken));
+    const response = await accountApi.login(email, password, captchaToken);
+    if (needsVerification(response)) {
+      return 'verification-required' as const;
+    }
+    setUser(response);
+    return 'signed-in' as const;
+  }, []);
+
+  const verifyCode = useCallback(async (code: string) => {
+    setUser(await accountApi.verify(code));
   }, []);
 
   const signOut = useCallback(async () => {
@@ -34,7 +46,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const expire = useCallback(() => setUser(null), []);
 
-  const value = useMemo(() => ({ user, loading, signIn, signOut, expire }), [user, loading, signIn, signOut, expire]);
+  const value = useMemo(
+    () => ({ user, loading, signIn, verifyCode, signOut, expire }),
+    [user, loading, signIn, verifyCode, signOut, expire],
+  );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

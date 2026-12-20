@@ -7,9 +7,14 @@ import com.fabiomartins.accountguard.risk.domain.RiskReason;
 import com.fabiomartins.accountguard.risk.infrastructure.persistence.KnownDeviceRepository;
 import com.fabiomartins.accountguard.risk.infrastructure.persistence.LoginAssessmentRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.kafka.KafkaConnectionDetails;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Pageable;
@@ -18,6 +23,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,6 +51,12 @@ class LoginEventListenerIntegrationTest {
     @Value("${account-guard.kafka.login-succeeded-topic}")
     private String topic;
 
+    @Value("${account-guard.kafka.login-flagged-topic}")
+    private String flaggedTopic;
+
+    @Autowired
+    private KafkaConnectionDetails kafkaConnectionDetails;
+
     @Test
     void secondDeviceIsFlaggedAsHighRisk() throws Exception {
         UUID userId = UUID.randomUUID();
@@ -60,6 +72,7 @@ class LoginEventListenerIntegrationTest {
         assertThat(latest.getRiskLevel()).isEqualTo(RiskLevel.HIGH);
         assertThat(latest.getReasons()).containsExactly(RiskReason.NEW_DEVICE);
         assertThat(deviceRepository.findByUserIdOrderByLastSeenAtDesc(userId)).hasSize(2);
+        assertThat(flaggedEventFor(userId)).contains("NEW_DEVICE").contains("jane@example.com");
     }
 
     @Test
@@ -75,6 +88,25 @@ class LoginEventListenerIntegrationTest {
         assertThat(assessmentRepository.findByUserIdOrderByOccurredAtDesc(userId, Pageable.unpaged()))
                 .extracting(LoginAssessment::getEventId)
                 .doesNotHaveDuplicates();
+    }
+
+    private String flaggedEventFor(UUID userId) {
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
+                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, String.join(",", kafkaConnectionDetails.getBootstrapServers()),
+                ConsumerConfig.GROUP_ID_CONFIG, "test-" + UUID.randomUUID(),
+                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class))) {
+            consumer.subscribe(List.of(flaggedTopic));
+            return await().atMost(TIMEOUT).until(() -> {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
+                    if (userId.toString().equals(record.key())) {
+                        return record.value();
+                    }
+                }
+                return null;
+            }, value -> value != null);
+        }
     }
 
     private void publish(LoginSucceededEvent event) throws Exception {

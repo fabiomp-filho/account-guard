@@ -1,5 +1,7 @@
 package com.fabiomartins.accountguard.bff;
 
+import com.fabiomartins.accountguard.bff.infrastructure.messaging.VerificationCodePublisher;
+import com.fabiomartins.accountguard.bff.infrastructure.messaging.VerificationCodeRequestedEvent;
 import com.fabiomartins.accountguard.bff.infrastructure.web.EdgeHeaders;
 import jakarta.servlet.http.Cookie;
 import okhttp3.mockwebserver.Dispatcher;
@@ -10,6 +12,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -33,6 +37,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -40,10 +46,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.autoconfigure.exclude="
-        + "org.springframework.boot.autoconfigure.session.SessionAutoConfiguration,"
-        + "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,"
-        + "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration")
+@SpringBootTest(properties = {
+        "spring.autoconfigure.exclude="
+                + "org.springframework.boot.autoconfigure.session.SessionAutoConfiguration,"
+                + "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,"
+                + "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration",
+        "spring.kafka.admin.auto-create=false"})
 @AutoConfigureMockMvc
 class WebBffIntegrationTest {
 
@@ -76,6 +84,9 @@ class WebBffIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private VerificationCodePublisher verificationCodePublisher;
 
     @BeforeAll
     static void startBackend() throws IOException {
@@ -224,6 +235,43 @@ class WebBffIntegrationTest {
     }
 
     @Test
+    void riskiestLoginWaitsForTheEmailedCode() throws Exception {
+        challenge.set("STEP_UP");
+
+        MvcResult login = mockMvc.perform(loginRequest(csrfCookie(), "s3cret-password")
+                        .header(EdgeHeaders.CAPTCHA_TOKEN, VALID_CAPTCHA_TOKEN))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.verificationRequired").value(true))
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) login.getRequest().getSession(false);
+
+        mockMvc.perform(get("/bff/logins").session(session)).andExpect(status().isUnauthorized());
+
+        mockMvc.perform(verifyRequest(session, sentCode()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("jane@example.com"));
+    }
+
+    @Test
+    void wrongCodesEndThePendingSignInAndRevokeItsTokens() throws Exception {
+        challenge.set("STEP_UP");
+        MockHttpSession session = (MockHttpSession) mockMvc.perform(loginRequest(csrfCookie(), "s3cret-password")
+                        .header(EdgeHeaders.CAPTCHA_TOKEN, VALID_CAPTCHA_TOKEN))
+                .andExpect(status().isAccepted())
+                .andReturn().getRequest().getSession(false);
+        String wrongCode = sentCode().equals("000000") ? "111111" : "000000";
+
+        for (int attempt = 0; attempt < 4; attempt++) {
+            mockMvc.perform(verifyRequest(session, wrongCode)).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(verifyRequest(session, wrongCode)).andExpect(status().isUnauthorized());
+        mockMvc.perform(verifyRequest(session, sentCode())).andExpect(status().isUnauthorized());
+
+        assertThat(backendRequest(LOGOUT_PATH).getBody().readUtf8()).contains("refresh-1");
+    }
+
+    @Test
     void webAppGetsOnlyThePublicCaptchaKey() throws Exception {
         mockMvc.perform(get("/bff/config"))
                 .andExpect(status().isOk())
@@ -298,6 +346,22 @@ class WebBffIntegrationTest {
         mockMvc.perform(get("/bff/session"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(CONTENT_SECURITY_POLICY_HEADER, containsString("script-src 'self'")));
+    }
+
+    private String sentCode() {
+        ArgumentCaptor<VerificationCodeRequestedEvent> event = ArgumentCaptor.forClass(VerificationCodeRequestedEvent.class);
+        verify(verificationCodePublisher, atLeastOnce()).publish(event.capture());
+        return event.getValue().code();
+    }
+
+    private MockHttpServletRequestBuilder verifyRequest(MockHttpSession session, String code) throws Exception {
+        Cookie csrf = csrfCookie();
+        return post("/bff/auth/verify")
+                .session(session)
+                .cookie(csrf)
+                .header(EdgeHeaders.CSRF_HEADER, csrf.getValue())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"code\":\"" + code + "\"}");
     }
 
     private MockHttpSession signIn() throws Exception {

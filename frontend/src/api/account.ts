@@ -20,6 +20,15 @@ export interface LoginActivity {
   reasons: RiskReason[];
 }
 
+export interface VerificationRequired {
+  verificationRequired: true;
+}
+
+export type LoginResponse = UserProfile | VerificationRequired;
+
+export const needsVerification = (response: LoginResponse): response is VerificationRequired =>
+  'verificationRequired' in response && response.verificationRequired;
+
 export interface KnownDevice {
   deviceId: string;
   currentDevice: boolean;
@@ -32,7 +41,7 @@ export interface KnownDevice {
 export const accountApi = {
   session: () => request<UserProfile>('/bff/session'),
   login: (email: string, password: string, captchaToken: string | undefined) =>
-    request<UserProfile>('/bff/auth/login', {
+    request<LoginResponse>('/bff/auth/login', {
       method: 'POST',
       headers: captchaToken ? { [CAPTCHA_TOKEN_HEADER]: captchaToken } : undefined,
       body: JSON.stringify({ email, password }),
@@ -42,6 +51,8 @@ export const accountApi = {
       method: 'POST',
       body: JSON.stringify({ displayName, email, password }),
     }),
+  verify: (code: string) =>
+    request<UserProfile>('/bff/auth/verify', { method: 'POST', body: JSON.stringify({ code }) }),
   logout: () => request<void>('/bff/auth/logout', { method: 'POST' }),
   recentLogins: () => request<LoginActivity[]>('/bff/logins?limit=20'),
   devices: () => request<KnownDevice[]>('/bff/devices'),

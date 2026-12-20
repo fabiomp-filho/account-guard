@@ -18,6 +18,7 @@ spec:
             - containerPort: 8090
           env:
             - { name: REDIS_HOST, value: redis }
+            - { name: KAFKA_BOOTSTRAP_SERVERS, value: "kafka:9092" }
             - { name: AUTH_SERVICE_URI, value: "http://auth-service:8081" }
             - { name: RISK_SERVICE_URI, value: "http://risk-service:8082" }
             - { name: DEVICE_SERVICE_URI, value: "http://device-service:8083" }

@@ -28,15 +28,18 @@ public class SignInService {
     private final AuthServiceClient authServiceClient;
     private final DeviceGuard deviceGuard;
     private final CaptchaVerifier captchaVerifier;
+    private final StepUpVerification stepUpVerification;
     private final Clock clock;
 
     public SignInService(AuthServiceClient authServiceClient,
                          DeviceGuard deviceGuard,
                          CaptchaVerifier captchaVerifier,
+                         StepUpVerification stepUpVerification,
                          Clock clock) {
         this.authServiceClient = authServiceClient;
         this.deviceGuard = deviceGuard;
         this.captchaVerifier = captchaVerifier;
+        this.stepUpVerification = stepUpVerification;
         this.clock = clock;
     }
 
@@ -51,10 +54,12 @@ public class SignInService {
      *       one is required. The web app always sends a token, so the client cannot see
      *       whether it was challenged.</li>
      *   <li>Check the credentials with auth-service.</li>
+     *   <li>For the riskiest attempts, a right password is not enough: a one-time code is
+     *       emailed to the account owner and the sign-in waits for it.</li>
      * </ol>
      * Every refusal ends in the same {@link LoginRejectedException}.
      */
-    public SignedInUser login(LoginCommand command) {
+    public LoginResult login(LoginCommand command) {
         Optional<DeviceIdentity> device = deviceGuard.identify(command.deviceToken(), command.clientIp(), Map.of());
         String deviceId = device.map(identity -> identity.deviceId().toString()).orElse(UNIDENTIFIED_DEVICE);
 
@@ -75,10 +80,42 @@ public class SignInService {
             deviceGuard.recordOutcome(device, command.clientIp(), command.email(), false);
             throw new LoginRejectedException();
         }
-        deviceGuard.recordOutcome(device, command.clientIp(), command.email(), true);
-
         UserProfile profile = authServiceClient.profile(tokens.accessToken());
-        return new SignedInUser(profile, TokenSession.from(tokens, clock.instant()), device);
+        TokenSession tokenSession = TokenSession.from(tokens, clock.instant());
+
+        if (challenge == LoginChallenge.STEP_UP) {
+            return new LoginResult.VerificationRequired(stepUpVerification.start(profile, tokenSession,
+                    device.map(DeviceIdentity::deviceId).orElse(null),
+                    device.map(DeviceIdentity::token).orElse(null)));
+        }
+        deviceGuard.recordOutcome(device, command.clientIp(), command.email(), true);
+        return new LoginResult.SignedIn(new SignedInUser(profile, tokenSession, device));
+    }
+
+    public VerificationResult verify(PendingSignIn pending, String code, String clientIp) {
+        Optional<DeviceIdentity> device = Optional.ofNullable(pending.deviceId())
+                .map(deviceId -> new DeviceIdentity(deviceId, pending.deviceToken()));
+        String email = pending.profile().email();
+
+        if (stepUpVerification.isExpired(pending)) {
+            discard(pending, device, clientIp);
+            return new VerificationResult.Discarded();
+        }
+        if (stepUpVerification.matches(pending, code)) {
+            deviceGuard.recordOutcome(device, clientIp, email, true);
+            return new VerificationResult.Verified(new SignedInUser(pending.profile(), pending.tokens(), device));
+        }
+        PendingSignIn remaining = pending.withOneAttemptLess();
+        if (remaining.attemptsLeft() <= 0) {
+            discard(pending, device, clientIp);
+            return new VerificationResult.Discarded();
+        }
+        return new VerificationResult.WrongCode(remaining);
+    }
+
+    private void discard(PendingSignIn pending, Optional<DeviceIdentity> device, String clientIp) {
+        logout(pending.tokens());
+        deviceGuard.recordOutcome(device, clientIp, pending.profile().email(), false);
     }
 
     /**

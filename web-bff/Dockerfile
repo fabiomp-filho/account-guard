@@ -14,6 +14,7 @@ COPY risk-service/pom.xml risk-service/
 COPY api-gateway/pom.xml api-gateway/
 COPY web-bff/pom.xml web-bff/
 COPY device-service/pom.xml device-service/
+COPY notification-service/pom.xml notification-service/
 RUN mvn -B -q -pl web-bff -am dependency:go-offline
 COPY web-bff/src web-bff/src
 COPY --from=frontend /frontend/dist web-bff/src/main/resources/static

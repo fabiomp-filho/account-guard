@@ -51,3 +51,4 @@ management:
 account-guard:
   kafka:
     login-succeeded-topic: auth.login-succeeded
+    login-flagged-topic: risk.login-flagged

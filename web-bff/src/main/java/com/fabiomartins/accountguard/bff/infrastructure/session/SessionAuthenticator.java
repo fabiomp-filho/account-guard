@@ -54,6 +54,11 @@ public class SessionAuthenticator {
         contextHolder.clearContext();
     }
 
+    /** Session for a sign-in that is not complete yet; it carries no authentication. */
+    public HttpSession newAnonymousSession(HttpServletRequest request) {
+        return renewSession(request);
+    }
+
     /** A new session id on every sign-in prevents session fixation. */
     private static HttpSession renewSession(HttpServletRequest request) {
         if (request.getSession(false) != null) {

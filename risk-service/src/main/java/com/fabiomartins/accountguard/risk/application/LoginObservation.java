@@ -6,6 +6,7 @@ import java.util.UUID;
 public record LoginObservation(
         UUID eventId,
         UUID userId,
+        String email,
         String deviceId,
         String ipAddress,
         String userAgent,

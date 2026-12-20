@@ -43,6 +43,11 @@ services:
       interval: 10s
       retries: 10
 
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "8025:8025"
+
   jaeger:
     image: jaegertracing/jaeger:2.6.0
     ports:
@@ -109,6 +114,22 @@ services:
     depends_on:
       - redis
 
+  notification-service:
+    build:
+      context: .
+      args:
+        SERVICE: notification-service
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
   web-bff:
     build:
       context: .
@@ -117,6 +138,7 @@ services:
       - "8090:8090"
     environment:
       REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       AUTH_SERVICE_URI: http://auth-service:8081
       RISK_SERVICE_URI: http://risk-service:8082
       DEVICE_SERVICE_URI: http://device-service:8083

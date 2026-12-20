@@ -10,6 +10,7 @@ Distributed authentication with login risk analysis, built with Java 21 and Spri
 successful login through Kafka and flags new devices and IP changes, the way identity
 platforms protect accounts from takeover. **device-service** recognises browsers
 with a signed cookie and scores each login attempt before the password is checked.
+**notification-service** emails sign-in codes and new-device alerts.
 There are two public entry points:
 **web-bff** for the browser app, which keeps tokens on the server, and
 **api-gateway** for API clients such as mobile apps.
@@ -36,6 +37,7 @@ flowchart LR
         subgraph device-service
             DV[Identification<br/>and reputation] --> DR[(Redis<br/>devices, counters)]
         end
+        N[notification-service] --> MAIL[(SMTP<br/>Mailpit locally)]
         K{{Kafka}}
         S[(Redis<br/>web sessions)]
     end
@@ -49,6 +51,9 @@ flowchart LR
     G -- /api/v1/me --> Q
     A -- auth.login-succeeded --> K
     K --> L
+    L -- risk.login-flagged --> K
+    B -- verification code --> K
+    K --> N
 ```
 
 ## Stack
@@ -115,6 +120,15 @@ services do not need the extra indirection.
   attempt is treated as unknown and needs a valid CAPTCHA. Local setups use
   Cloudflare's public test keys; real keys come from `CAPTCHA_SITE_KEY` and
   `CAPTCHA_SECRET_KEY`.
+- **A right password is not always enough.** For the riskiest attempts (step-up), the
+  BFF checks the password but does not open the session: it emails a 6-digit code and
+  keeps the pending sign-in server-side, storing only a salted hash of the code. The code
+  expires in 10 minutes and allows 5 tries; then the sign-in is discarded and its tokens
+  revoked. This is the only answer that differs, and only after a correct password, so
+  it reveals nothing to someone guessing passwords.
+- **The owner hears about it.** When risk-service flags a sign-in from a new device, it
+  publishes `risk.login-flagged`; notification-service emails the owner. Email delivery
+  is retried with backoff and never blocks a sign-in.
 - **Edges talk to services directly.** The BFF calls the services over the internal
   network instead of going through the gateway; otherwise every web login would look
   like it came from the BFF's IP. Both edges forward the real client IP themselves.
@@ -178,9 +192,11 @@ docker compose up --build
 | Web app (web-bff)   | http://localhost:8090  |
 | API (api-gateway)   | http://localhost:8080  |
 | Jaeger UI           | http://localhost:16686 |
+| Mailpit (emails)    | http://localhost:8025  |
 
 Open the web app, create an account and sign in. Sign in again from a private window
-(a new device for the app) and the activity page flags it as high risk.
+(a new device for the app): the activity page flags it as high risk and the alert email
+shows up in Mailpit. Step-up codes are delivered to Mailpit as well.
 
 ### Web app development
 
@@ -200,15 +216,17 @@ docker build --build-arg SERVICE=auth-service -t account-guard/auth-service:late
 docker build --build-arg SERVICE=risk-service -t account-guard/risk-service:latest .
 docker build --build-arg SERVICE=api-gateway -t account-guard/api-gateway:latest .
 docker build --build-arg SERVICE=device-service -t account-guard/device-service:latest .
+docker build --build-arg SERVICE=notification-service -t account-guard/notification-service:latest .
 docker build -f web-bff/Dockerfile -t account-guard/web-bff:latest .
 kind load docker-image account-guard/auth-service:latest account-guard/risk-service:latest \
   account-guard/api-gateway:latest account-guard/web-bff:latest account-guard/device-service:latest \
-  --name account-guard
+  account-guard/notification-service:latest --name account-guard
 
 kubectl apply -k k8s/
 kubectl -n account-guard port-forward svc/api-gateway 8080:8080
 kubectl -n account-guard port-forward svc/web-bff 8090:8090
 kubectl -n account-guard port-forward svc/jaeger 16686:16686
+kubectl -n account-guard port-forward svc/mailpit 8025:8025
 ```
 
 The manifests in `k8s/` run each service with startup, liveness and readiness probes
@@ -278,7 +296,8 @@ mvn verify
 
 Unit tests cover the login flow and the risk rules. The BFF is tested against a mock
 backend: tokens kept out of responses, CAPTCHA verified only when challenged and
-failing exactly like a wrong password, CSRF enforcement, single refresh of an expiring
+failing exactly like a wrong password, step-up sign-ins waiting for the emailed code
+and discarded (tokens revoked) after too many wrong codes, CSRF enforcement, single refresh of an expiring
 token, logout revoking the refresh token, and the client IP forwarded to auth-service.
 device-service has unit tests for token signing and key rotation, fingerprint
 similarity and the reputation rules, and an integration test against Redis: same id
@@ -294,4 +313,4 @@ publishing, new-device detection and duplicate event handling.
 ## Roadmap
 
 - Signing key from a Kubernetes Secret, so auth-service can scale out
-- Notify the user on `HIGH` risk logins
+- Device attestation for mobile clients (Play Integrity, App Attest) behind api-gateway

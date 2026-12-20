@@ -1,5 +1,6 @@
 package com.fabiomartins.accountguard.bff.api;
 
+import com.fabiomartins.accountguard.bff.application.InvalidVerificationCodeException;
 import com.fabiomartins.accountguard.bff.application.LoginRejectedException;
 import com.fabiomartins.accountguard.bff.infrastructure.client.DownstreamException;
 import com.fabiomartins.accountguard.bff.infrastructure.session.SessionAuthenticator;
@@ -34,6 +35,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(LoginRejectedException.class)
     public ProblemDetail handleLoginRejected(LoginRejectedException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidVerificationCodeException.class)
+    public ProblemDetail handleInvalidCode(InvalidVerificationCodeException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     @ExceptionHandler(SessionExpiredException.class)

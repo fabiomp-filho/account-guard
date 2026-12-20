@@ -23,6 +23,17 @@ spring:
   session:
     redis:
       namespace: account-guard:bff:session
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    template:
+      observation-enabled: true
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        enable.idempotence: true
+        spring.json.add.type.headers: false
 
 management:
   endpoints:
@@ -41,6 +52,11 @@ management:
       endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 
 account-guard:
+  kafka:
+    verification-code-topic: notification.verification-code-requested
+  step-up:
+    code-ttl: 10m
+    max-attempts: 5
   downstream:
     auth-service-uri: ${AUTH_SERVICE_URI:http://localhost:8081}
     risk-service-uri: ${RISK_SERVICE_URI:http://localhost:8082}

@@ -19,6 +19,7 @@ public class LoginEventListener {
         loginRiskService.assess(new LoginObservation(
                 event.eventId(),
                 event.userId(),
+                event.email(),
                 event.deviceId(),
                 event.ipAddress(),
                 event.userAgent(),
