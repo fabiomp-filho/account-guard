@@ -26,9 +26,11 @@ public class ReputationCounters {
         this.redis = redis;
     }
 
-    public ReputationSignals read(UUID deviceId, Duration deviceAge, String ipAddress, String accountKey) {
+    public ReputationSignals read(UUID deviceId, Duration deviceAge, boolean recentlyReidentified,
+                                  String ipAddress, String accountKey) {
         return new ReputationSignals(
                 deviceAge,
+                recentlyReidentified,
                 count(DEVICE_FAILURES + deviceId),
                 size(DEVICE_ACCOUNTS + deviceId),
                 count(NETWORK_FAILURES + ipAddress),

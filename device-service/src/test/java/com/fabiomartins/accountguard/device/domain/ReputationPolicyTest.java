@@ -12,7 +12,7 @@ class ReputationPolicyTest {
 
     private static final Duration OLD_DEVICE = Duration.ofDays(30);
     private static final ReputationRules RULES = new ReputationRules(
-            Duration.ofHours(1), 15,
+            Duration.ofHours(1), 15, 10,
             8, 40,
             2, 15, 45,
             3, 30,
@@ -24,7 +24,7 @@ class ReputationPolicyTest {
 
     @Test
     void knownDeviceWithCleanHistoryNeedsNoChallenge() {
-        ReputationScore score = policy.score(new ReputationSignals(OLD_DEVICE, 0, 1, 0, 1, 0));
+        ReputationScore score = policy.score(new ReputationSignals(OLD_DEVICE, false, 0, 1, 0, 1, 0));
 
         assertThat(score.value()).isZero();
         assertThat(policy.challengeFor(score)).isEqualTo(Challenge.NONE);
@@ -32,7 +32,7 @@ class ReputationPolicyTest {
 
     @Test
     void credentialStuffingFromOneDeviceEscalatesToStepUp() {
-        ReputationScore score = policy.score(new ReputationSignals(Duration.ZERO, 5, 8, 5, 8, 0));
+        ReputationScore score = policy.score(new ReputationSignals(Duration.ZERO, false, 5, 8, 5, 8, 0));
 
         assertThat(score.reasons()).contains("NEW_DEVICE", "DEVICE_MANY_ACCOUNTS", "DEVICE_FAILURES");
         assertThat(policy.challengeFor(score)).isEqualTo(Challenge.STEP_UP);
@@ -40,10 +40,18 @@ class ReputationPolicyTest {
 
     @Test
     void failuresAgainstOneAccountFromManyPlacesAreCounted() {
-        ReputationScore score = policy.score(new ReputationSignals(OLD_DEVICE, 0, 1, 0, 1, 10));
+        ReputationScore score = policy.score(new ReputationSignals(OLD_DEVICE, false, 0, 1, 0, 1, 10));
 
         assertThat(score.reasons()).containsExactly("ACCOUNT_FAILURES");
         assertThat(score.value()).isEqualTo(25);
+    }
+
+    @Test
+    void deviceRecoveredWithoutCookieIsNotFullyTrusted() {
+        ReputationScore score = policy.score(new ReputationSignals(OLD_DEVICE, true, 0, 1, 0, 1, 0));
+
+        assertThat(score.reasons()).containsExactly("REIDENTIFIED_WITHOUT_COOKIE");
+        assertThat(score.value()).isEqualTo(10);
     }
 
     @Test

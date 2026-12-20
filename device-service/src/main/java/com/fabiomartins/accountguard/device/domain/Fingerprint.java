@@ -7,6 +7,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Browser signals kept only as one SHA-256 hash per component, never as raw values.
@@ -50,6 +51,14 @@ public record Fingerprint(Map<String, String> componentHashes) {
             }
         }
         return shared < minimumShared ? 0 : (double) equal / shared;
+    }
+
+    /** Every listed component must be present in both fingerprints and be equal. */
+    public boolean sharesAll(Fingerprint other, Set<String> components) {
+        return components.stream().allMatch(component -> {
+            String hash = componentHashes.get(component);
+            return hash != null && hash.equals(other.componentHashes.get(component));
+        });
     }
 
     private static String sha256(String value) {

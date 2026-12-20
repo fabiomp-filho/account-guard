@@ -8,6 +8,7 @@ import java.time.Duration;
 public record ReputationRules(
         Duration newDeviceAge,
         int newDeviceWeight,
+        int reidentifiedWeight,
         int deviceFailureWeight,
         int deviceFailureCap,
         long freeDeviceAccounts,

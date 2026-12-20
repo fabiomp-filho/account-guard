@@ -68,6 +68,18 @@ class DeviceApiIntegrationTest {
     }
 
     @Test
+    void similarMachineOnTheSameNetworkIsNotMerged() throws Exception {
+        Map<String, String> signals = browserSignals();
+        JsonNode colleague = identify(null, OFFICE_IP, signals);
+
+        Map<String, String> sameModelOtherMachine = new HashMap<>(signals);
+        sameModelOtherMachine.put("canvas", UUID.randomUUID().toString());
+        JsonNode other = identify(null, SAME_OFFICE_IP, sameModelOtherMachine);
+
+        assertThat(other.get("deviceId")).isNotEqualTo(colleague.get("deviceId"));
+    }
+
+    @Test
     void forgedTokenGetsANewDevice() throws Exception {
         String forged = UUID.randomUUID() + ".1766248800.k1.forged-signature";
 

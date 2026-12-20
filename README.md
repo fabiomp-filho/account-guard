@@ -96,7 +96,10 @@ services do not need the extra indirection.
   invented or copied into a valid cookie, and risk-service receives a trustworthy id.
   When the cookie is missing, browser signals help recover the same id: each signal is
   stored only as a hash, compared one by one (a browser update changes one signal, not
-  the device), and only against devices seen on the same network. Signing keys rotate
+  the device), and only against devices seen on the same network. The high-entropy
+  canvas signal must match exactly, so similar machines in one office are not merged,
+  and a device recovered without its cookie adds risk for a while instead of being
+  fully trusted. Signing keys rotate
   through the key id; old tokens are re-signed on the next visit.
 - **Pre-login reputation.** Before a password is checked, device-service scores the
   attempt from Redis counters: device age, failures and distinct accounts per device and

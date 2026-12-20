@@ -39,6 +39,7 @@ account-guard:
     # 6 of 7 signals equal (0.857) or 5 of 6 (0.833) passes; two changes never do
     similarity-threshold: 0.8
     minimum-shared-signals: 4
+    required-signals: canvas
   reputation:
     short-window: 15m
     long-window: 1h
@@ -46,6 +47,7 @@ account-guard:
     rules:
       new-device-age: 1h
       new-device-weight: 15
+      reidentified-weight: 10
       device-failure-weight: 8
       device-failure-cap: 40
       free-device-accounts: 2

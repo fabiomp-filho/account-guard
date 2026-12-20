@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -33,6 +34,17 @@ class FingerprintTest {
         double similarity = Fingerprint.of(BROWSER).similarity(Fingerprint.of(updated), MINIMUM_SHARED);
 
         assertThat(similarity).isEqualTo(5.0 / 6);
+    }
+
+    @Test
+    void requiredComponentsMustBeEqual() {
+        Map<String, String> otherMachine = new HashMap<>(BROWSER);
+        otherMachine.put("canvas", "77c1");
+
+        assertThat(Fingerprint.of(BROWSER).sharesAll(Fingerprint.of(BROWSER), Set.of("canvas"))).isTrue();
+        assertThat(Fingerprint.of(BROWSER).sharesAll(Fingerprint.of(otherMachine), Set.of("canvas"))).isFalse();
+        assertThat(Fingerprint.of(BROWSER).sharesAll(Fingerprint.of(Map.of("language", "pt-BR")), Set.of("canvas")))
+                .isFalse();
     }
 
     @Test

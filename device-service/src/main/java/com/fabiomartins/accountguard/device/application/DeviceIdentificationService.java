@@ -28,7 +28,8 @@ import java.util.Set;
  *   <li>Otherwise a new device is created. New devices start with a worse reputation.</li>
  * </ol>
  * The fingerprint never identifies a device on its own: identical machines collide and
- * the signals can be forged. It only helps recover an id that already exists.
+ * the signals can be forged. It only helps recover an id that already exists, and a
+ * recovered device is not fully trusted for a while (see the reputation rules).
  */
 @Service
 public class DeviceIdentificationService {
@@ -64,7 +65,7 @@ public class DeviceIdentificationService {
         if (verified.isPresent()) {
             VerifiedDeviceToken token = verified.get();
             Device device = deviceStore.find(token.deviceId())
-                    .orElseGet(() -> new Device(token.deviceId(), token.issuedAt(), now, network, fingerprint))
+                    .orElseGet(() -> new Device(token.deviceId(), token.issuedAt(), now, network, fingerprint, null))
                     .seen(now, network, fingerprint);
             deviceStore.save(device);
             String cookieToken = tokenSigner.needsRenewal(token, now) ? tokenSigner.issue(device.id(), now) : presentedToken;
@@ -72,7 +73,7 @@ public class DeviceIdentificationService {
         }
 
         Device device = reidentify(network, fingerprint)
-                .map(known -> known.seen(now, network, fingerprint))
+                .map(known -> known.reidentified(now, network, fingerprint))
                 .orElseGet(() -> Device.first(now, network, fingerprint));
         deviceStore.save(device);
         return new DeviceIdentification(device.id(), tokenSigner.issue(device.id(), now));
@@ -83,6 +84,7 @@ public class DeviceIdentificationService {
             return Optional.empty();
         }
         Optional<Device> match = deviceStore.recentOnNetwork(network).stream()
+                .filter(candidate -> candidate.fingerprint().sharesAll(fingerprint, properties.requiredSignals()))
                 .filter(candidate -> similarity(candidate, fingerprint) >= properties.similarityThreshold())
                 .max(Comparator.comparingDouble(candidate -> similarity(candidate, fingerprint)));
         match.ifPresent(device -> log.info("Device {} re-identified by fingerprint", device.id()));

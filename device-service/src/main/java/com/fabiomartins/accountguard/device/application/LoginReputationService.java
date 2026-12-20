@@ -1,6 +1,7 @@
 package com.fabiomartins.accountguard.device.application;
 
 import com.fabiomartins.accountguard.device.domain.Challenge;
+import com.fabiomartins.accountguard.device.domain.Device;
 import com.fabiomartins.accountguard.device.domain.ReputationPolicy;
 import com.fabiomartins.accountguard.device.domain.ReputationScore;
 import com.fabiomartins.accountguard.device.domain.ReputationSignals;
@@ -17,8 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -56,9 +59,14 @@ public class LoginReputationService {
 
     public Challenge assess(UUID deviceId, String ipAddress, String email) {
         String accountKey = accountKey(email);
-        Duration deviceAge = deviceStore.find(deviceId).map(device -> device.age(clock.instant())).orElse(Duration.ZERO);
+        Instant now = clock.instant();
+        Optional<Device> device = deviceStore.find(deviceId);
+        Duration deviceAge = device.map(known -> known.age(now)).orElse(Duration.ZERO);
+        boolean recentlyReidentified = device
+                .map(known -> known.reidentifiedWithin(properties.rules().newDeviceAge(), now))
+                .orElse(false);
 
-        ReputationSignals signals = counters.read(deviceId, deviceAge, ipAddress, accountKey);
+        ReputationSignals signals = counters.read(deviceId, deviceAge, recentlyReidentified, ipAddress, accountKey);
         counters.recordAttempt(deviceId, ipAddress, accountKey, properties.longWindow());
 
         ReputationScore score = policy.score(signals);

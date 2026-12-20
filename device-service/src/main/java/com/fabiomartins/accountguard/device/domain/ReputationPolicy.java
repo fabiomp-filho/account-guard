@@ -28,6 +28,10 @@ public final class ReputationPolicy {
             score += rules.newDeviceWeight();
             reasons.add("NEW_DEVICE");
         }
+        if (signals.recentlyReidentified()) {
+            score += rules.reidentifiedWeight();
+            reasons.add("REIDENTIFIED_WITHOUT_COOKIE");
+        }
         score += weighted(signals.deviceFailures(), 0, rules.deviceFailureWeight(), rules.deviceFailureCap(),
                 "DEVICE_FAILURES", reasons);
         score += weighted(signals.deviceAccounts(), rules.freeDeviceAccounts(), rules.deviceAccountWeight(),

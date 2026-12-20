@@ -25,6 +25,7 @@ public class DeviceStore {
     private static final String FIRST_SEEN = "firstSeenAt";
     private static final String LAST_SEEN = "lastSeenAt";
     private static final String NETWORK = "network";
+    private static final String REIDENTIFIED = "reidentifiedAt";
     private static final String FINGERPRINT_PREFIX = "fp.";
     private static final Duration DEVICE_RETENTION = Duration.ofDays(400);
     private static final Duration NETWORK_INDEX_RETENTION = Duration.ofDays(30);
@@ -53,7 +54,8 @@ public class DeviceStore {
                 Instant.parse(fields.get(FIRST_SEEN).toString()),
                 Instant.parse(fields.get(LAST_SEEN).toString()),
                 (String) fields.get(NETWORK),
-                new Fingerprint(fingerprint)));
+                new Fingerprint(fingerprint),
+                fields.containsKey(REIDENTIFIED) ? Instant.parse(fields.get(REIDENTIFIED).toString()) : null));
     }
 
     public void save(Device device) {
@@ -62,6 +64,9 @@ public class DeviceStore {
         fields.put(LAST_SEEN, device.lastSeenAt().toString());
         if (device.network() != null) {
             fields.put(NETWORK, device.network());
+        }
+        if (device.reidentifiedAt() != null) {
+            fields.put(REIDENTIFIED, device.reidentifiedAt().toString());
         }
         device.fingerprint().componentHashes().forEach((name, hash) -> fields.put(FINGERPRINT_PREFIX + name, hash));
 

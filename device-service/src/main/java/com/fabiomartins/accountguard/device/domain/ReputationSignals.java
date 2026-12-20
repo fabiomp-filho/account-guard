@@ -11,9 +11,11 @@ import java.time.Duration;
  * @param networkFailures      failed logins from the IP address in the short window
  * @param networkAccounts      distinct accounts tried from the IP address in the long window
  * @param accountFailures      failed logins for the target account in the short window
+ * @param recentlyReidentified device recovered from its fingerprint, without a valid cookie
  */
 public record ReputationSignals(
         Duration deviceAge,
+        boolean recentlyReidentified,
         long deviceFailures,
         long deviceAccounts,
         long networkFailures,
