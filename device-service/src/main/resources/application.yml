@@ -36,7 +36,8 @@ account-guard:
     current-key: k1
     renew-after: 7d
   identification:
-    similarity-threshold: 0.85
+    # 6 of 7 signals equal (0.857) or 5 of 6 (0.833) passes; two changes never do
+    similarity-threshold: 0.8
     minimum-shared-signals: 4
   reputation:
     short-window: 15m
