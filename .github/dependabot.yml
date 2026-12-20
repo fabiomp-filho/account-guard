@@ -1,10 +1,15 @@
-# Weekly dependency updates, grouped so each ecosystem opens at most one PR per week
+# Weekly dependency updates, grouped so each ecosystem opens at most one PR per week.
+# Major versions (Spring Boot 4, a new JDK or Node line) are planned migrations, not
+# weekly bumps, so they are ignored here and upgraded on purpose.
 version: 2
 updates:
   - package-ecosystem: maven
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       maven:
         patterns: ["*"]
@@ -13,6 +18,9 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       npm:
         patterns: ["*"]
@@ -31,3 +39,9 @@ updates:
       - /web-bff
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      docker:
+        patterns: ["*"]
