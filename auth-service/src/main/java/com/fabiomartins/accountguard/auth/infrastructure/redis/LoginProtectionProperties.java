@@ -7,10 +7,16 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
 
+/**
+ * Internal tuning of the login throttle. Never exposed in responses.
+ */
 @Validated
 @ConfigurationProperties(prefix = "account-guard.login-protection")
 public record LoginProtectionProperties(
-        @Min(1) int maxFailedAttempts,
-        @NotNull Duration lockDuration
+        @Min(0) int freeAttempts,
+        @NotNull Duration baseDelay,
+        @NotNull Duration maxDelay,
+        @NotNull Duration maxJitter,
+        @NotNull Duration window
 ) {
 }

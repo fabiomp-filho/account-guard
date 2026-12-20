@@ -1,13 +1,12 @@
 package com.fabiomartins.accountguard.auth.application;
 
-import com.fabiomartins.accountguard.auth.application.exception.AccountTemporarilyLockedException;
 import com.fabiomartins.accountguard.auth.application.exception.InvalidCredentialsException;
 import com.fabiomartins.accountguard.auth.application.exception.InvalidRefreshTokenException;
 import com.fabiomartins.accountguard.auth.domain.User;
 import com.fabiomartins.accountguard.auth.infrastructure.messaging.LoginEventPublisher;
 import com.fabiomartins.accountguard.auth.infrastructure.messaging.LoginSucceededEvent;
 import com.fabiomartins.accountguard.auth.infrastructure.persistence.UserRepository;
-import com.fabiomartins.accountguard.auth.infrastructure.redis.LoginAttemptLimiter;
+import com.fabiomartins.accountguard.auth.infrastructure.redis.LoginThrottle;
 import com.fabiomartins.accountguard.auth.infrastructure.redis.RefreshTokenStore;
 import com.fabiomartins.accountguard.auth.infrastructure.security.AccessTokenIssuer;
 import com.fabiomartins.accountguard.auth.infrastructure.security.TokenProperties;
@@ -15,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +29,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -49,7 +51,7 @@ class AuthServiceTest {
     @Mock
     private RefreshTokenStore refreshTokenStore;
     @Mock
-    private LoginAttemptLimiter loginAttemptLimiter;
+    private LoginThrottle loginThrottle;
     @Mock
     private LoginEventPublisher loginEventPublisher;
 
@@ -60,13 +62,12 @@ class AuthServiceTest {
     void setUp() {
         TokenProperties tokenProperties = new TokenProperties("test-issuer", Duration.ofMinutes(15), Duration.ofDays(7));
         authService = new AuthService(userRepository, passwordEncoder, accessTokenIssuer, refreshTokenStore,
-                loginAttemptLimiter, loginEventPublisher, tokenProperties, Clock.fixed(NOW, ZoneOffset.UTC));
+                loginThrottle, loginEventPublisher, tokenProperties, Clock.fixed(NOW, ZoneOffset.UTC));
         user = User.register(EMAIL, "hashed", "Jane");
     }
 
     @Test
     void loginIssuesTokensAndPublishesEvent() {
-        when(loginAttemptLimiter.lockRemaining(EMAIL)).thenReturn(Optional.empty());
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(PASSWORD, "hashed")).thenReturn(true);
         when(accessTokenIssuer.issue(user)).thenReturn("access-token");
@@ -75,7 +76,7 @@ class AuthServiceTest {
         AuthTokens tokens = authService.login(loginCommand(" Jane@Example.com "));
 
         assertThat(tokens).isEqualTo(new AuthTokens("access-token", "refresh-token", 900));
-        verify(loginAttemptLimiter).reset(EMAIL);
+        verify(loginThrottle).reset(EMAIL);
 
         ArgumentCaptor<LoginSucceededEvent> event = ArgumentCaptor.forClass(LoginSucceededEvent.class);
         verify(loginEventPublisher).publish(event.capture());
@@ -86,25 +87,36 @@ class AuthServiceTest {
 
     @Test
     void loginWithWrongPasswordRegistersFailure() {
-        when(loginAttemptLimiter.lockRemaining(EMAIL)).thenReturn(Optional.empty());
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(PASSWORD, "hashed")).thenReturn(false);
 
         assertThatThrownBy(() -> authService.login(loginCommand(EMAIL)))
                 .isInstanceOf(InvalidCredentialsException.class);
 
-        verify(loginAttemptLimiter).registerFailure(EMAIL);
+        verify(loginThrottle).registerFailure(EMAIL);
         verify(loginEventPublisher, never()).publish(any());
     }
 
     @Test
-    void loginIsRejectedWhileAccountIsLocked() {
-        when(loginAttemptLimiter.lockRemaining(EMAIL)).thenReturn(Optional.of(Duration.ofMinutes(10)));
+    void unknownEmailIsCheckedAgainstPlaceholderHashAndFailsLikeWrongPassword() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.login(loginCommand(EMAIL)))
-                .isInstanceOf(AccountTemporarilyLockedException.class);
+                .isInstanceOf(InvalidCredentialsException.class);
 
-        verify(userRepository, never()).findByEmail(any());
+        verify(passwordEncoder).matches(eq(PASSWORD), any());
+        verify(loginThrottle).registerFailure(EMAIL);
+    }
+
+    @Test
+    void everyLoginGoesThroughThrottleFirst() {
+        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> authService.login(loginCommand(EMAIL)));
+
+        InOrder order = inOrder(loginThrottle, userRepository);
+        order.verify(loginThrottle).pause(EMAIL);
+        order.verify(userRepository).findByEmail(EMAIL);
     }
 
     @Test

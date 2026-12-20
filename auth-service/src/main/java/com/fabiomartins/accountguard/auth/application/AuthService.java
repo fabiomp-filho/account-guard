@@ -1,13 +1,12 @@
 package com.fabiomartins.accountguard.auth.application;
 
-import com.fabiomartins.accountguard.auth.application.exception.AccountTemporarilyLockedException;
 import com.fabiomartins.accountguard.auth.application.exception.InvalidCredentialsException;
 import com.fabiomartins.accountguard.auth.application.exception.InvalidRefreshTokenException;
 import com.fabiomartins.accountguard.auth.domain.User;
 import com.fabiomartins.accountguard.auth.infrastructure.messaging.LoginEventPublisher;
 import com.fabiomartins.accountguard.auth.infrastructure.messaging.LoginSucceededEvent;
 import com.fabiomartins.accountguard.auth.infrastructure.persistence.UserRepository;
-import com.fabiomartins.accountguard.auth.infrastructure.redis.LoginAttemptLimiter;
+import com.fabiomartins.accountguard.auth.infrastructure.redis.LoginThrottle;
 import com.fabiomartins.accountguard.auth.infrastructure.redis.RefreshTokenStore;
 import com.fabiomartins.accountguard.auth.infrastructure.security.AccessTokenIssuer;
 import com.fabiomartins.accountguard.auth.infrastructure.security.TokenProperties;
@@ -25,16 +24,22 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AccessTokenIssuer accessTokenIssuer;
     private final RefreshTokenStore refreshTokenStore;
-    private final LoginAttemptLimiter loginAttemptLimiter;
+    private final LoginThrottle loginThrottle;
     private final LoginEventPublisher loginEventPublisher;
     private final TokenProperties tokenProperties;
     private final Clock clock;
+
+    /**
+     * Compared against when the email is unknown, so unknown and known emails take the
+     * same BCrypt time and response timing does not reveal which accounts exist.
+     */
+    private final String unknownUserHash;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        AccessTokenIssuer accessTokenIssuer,
                        RefreshTokenStore refreshTokenStore,
-                       LoginAttemptLimiter loginAttemptLimiter,
+                       LoginThrottle loginThrottle,
                        LoginEventPublisher loginEventPublisher,
                        TokenProperties tokenProperties,
                        Clock clock) {
@@ -42,26 +47,26 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.accessTokenIssuer = accessTokenIssuer;
         this.refreshTokenStore = refreshTokenStore;
-        this.loginAttemptLimiter = loginAttemptLimiter;
+        this.loginThrottle = loginThrottle;
         this.loginEventPublisher = loginEventPublisher;
         this.tokenProperties = tokenProperties;
         this.clock = clock;
+        this.unknownUserHash = passwordEncoder.encode(UUID.randomUUID().toString());
     }
 
     public AuthTokens login(LoginCommand command) {
         String email = User.normalizeEmail(command.email());
-        loginAttemptLimiter.lockRemaining(email).ifPresent(remaining -> {
-            throw new AccountTemporarilyLockedException(remaining);
-        });
+        loginThrottle.pause(email);
 
-        Optional<User> user = userRepository.findByEmail(email)
-                .filter(candidate -> passwordEncoder.matches(command.password(), candidate.getPasswordHash()));
-        if (user.isEmpty()) {
-            loginAttemptLimiter.registerFailure(email);
+        Optional<User> user = userRepository.findByEmail(email);
+        String hashToCheck = user.map(User::getPasswordHash).orElse(unknownUserHash);
+        boolean passwordMatches = passwordEncoder.matches(command.password(), hashToCheck);
+        if (user.isEmpty() || !passwordMatches) {
+            loginThrottle.registerFailure(email);
             throw new InvalidCredentialsException();
         }
 
-        loginAttemptLimiter.reset(email);
+        loginThrottle.reset(email);
         loginEventPublisher.publish(toEvent(user.get(), command));
         return issueTokens(user.get());
     }

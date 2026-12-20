@@ -100,9 +100,15 @@ services do not need the extra indirection.
   **rotated** on every use (`GETDEL`), so a stolen token works at most once.
 - **Local token validation.** risk-service validates JWTs with the public key from
   `/.well-known/jwks.json`; it never calls auth-service per request.
-- **Brute-force protection.** Failed logins are counted per email in Redis. After 5
-  failures the account is locked for 15 minutes and the API answers `429` with
-  `Retry-After`. The key expires on its own, so no cleanup job is needed.
+- **Brute-force protection without lockout.** Failed logins are counted per email in
+  Redis. After a few failures each new attempt for that email is slowed down
+  exponentially, with random jitter. Accounts are never locked, so nobody can lock
+  someone else out by failing on purpose, and the owner can always sign in.
+- **Nothing to learn from the responses.** Wrong password, unknown email and throttled
+  attempts get the same `401` body, with no `Retry-After` or attempt counter. Unknown
+  emails are checked against a placeholder BCrypt hash so timing does not reveal which
+  accounts exist. Registration always answers `202` with no body, even when the email
+  is taken (the original account is left untouched).
 - **Event contract, not shared code.** Each service owns its copy of
   `LoginSucceededEvent`; the consumer ignores unknown fields so the producer can
   evolve freely. Events are keyed by user id to keep per-user ordering.
@@ -212,7 +218,7 @@ All endpoints are called through the gateway at `http://localhost:8080`.
 
 | Method | Path                      | Auth   | Description                          |
 |--------|---------------------------|--------|--------------------------------------|
-| POST   | `/api/v1/auth/register`   | public | Create an account                    |
+| POST   | `/api/v1/auth/register`   | public | Create an account (always `202`)     |
 | POST   | `/api/v1/auth/login`      | public | Returns access and refresh tokens    |
 | POST   | `/api/v1/auth/refresh`    | public | Rotates the refresh token            |
 | POST   | `/api/v1/auth/logout`     | public | Revokes a refresh token              |
@@ -244,7 +250,8 @@ The gateway is tested against a
 mock backend: routing, JWT rejection, trace propagation and removal of forged
 `traceparent` and `X-Forwarded-For` headers. Integration tests start
 PostgreSQL, Redis, MongoDB and Kafka with Testcontainers and check the full flows:
-register → login → protected resource → token rotation, account lockout, event
+register → login → protected resource → token rotation, no lockout after repeated
+failures, identical answers for unknown and known emails, event
 publishing, new-device detection and duplicate event handling.
 
 ## Roadmap

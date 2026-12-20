@@ -15,9 +15,6 @@ const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 72;
 
 function registerErrorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.status === 409) {
-    return 'An account with this email already exists. Sign in instead.';
-  }
   if (error instanceof ApiError && error.status === 400) {
     return 'Check the highlighted fields and try again.';
   }
@@ -33,8 +30,8 @@ export function RegisterPage() {
     setError(undefined);
     setSubmitting(true);
     try {
-      const user = await accountApi.register(displayName, email, password);
-      navigate('/login', { state: { registeredEmail: user.email } });
+      await accountApi.register(displayName, email, password);
+      navigate('/login', { state: { registeredEmail: email } });
     } catch (registerError) {
       setError(registerErrorMessage(registerError));
     } finally {

@@ -40,10 +40,11 @@ public class AuthController {
         this.tokenStore = tokenStore;
     }
 
+    /** Same answer whether or not the email already had an account. */
     @PostMapping("/register")
-    @ResponseStatus(HttpStatus.CREATED)
-    public UserProfile register(@Valid @RequestBody RegisterRequest request) {
-        return signInService.register(request.email(), request.password(), request.displayName());
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void register(@Valid @RequestBody RegisterRequest request) {
+        signInService.register(request.email(), request.password(), request.displayName());
     }
 
     @PostMapping("/login")

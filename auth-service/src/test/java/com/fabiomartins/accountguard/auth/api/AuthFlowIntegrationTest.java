@@ -29,6 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -94,17 +95,45 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
-    void accountIsLockedAfterTooManyFailures() throws Exception {
+    void repeatedFailuresNeverLockOutTheOwner() throws Exception {
         String email = uniqueEmail();
         register(email);
 
-        for (int attempt = 0; attempt < 5; attempt++) {
-            mockMvc.perform(loginRequest(email, "wrong-password")).andExpect(status().isUnauthorized());
+        for (int attempt = 0; attempt < 6; attempt++) {
+            mockMvc.perform(loginRequest(email, "wrong-password"))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(header().doesNotExist(HttpHeaders.RETRY_AFTER));
         }
 
-        mockMvc.perform(loginRequest(email, PASSWORD))
-                .andExpect(status().isTooManyRequests())
-                .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+        login(email, PASSWORD);
+    }
+
+    @Test
+    void unknownEmailAndWrongPasswordGetTheSameAnswer() throws Exception {
+        String email = uniqueEmail();
+        register(email);
+
+        String wrongPassword = mockMvc.perform(loginRequest(email, "wrong-password"))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+        String unknownEmail = mockMvc.perform(loginRequest(uniqueEmail(), "wrong-password"))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(unknownEmail).isEqualTo(wrongPassword);
+    }
+
+    @Test
+    void registeringATakenEmailLooksTheSameAndKeepsTheOriginalPassword() throws Exception {
+        String email = uniqueEmail();
+        register(email);
+
+        mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email, "password", "another-password", "displayName", "Mallory"))))
+                .andExpect(status().isAccepted())
+                .andExpect(content().string(""));
+
+        login(email, PASSWORD);
     }
 
     @Test
@@ -118,7 +147,7 @@ class AuthFlowIntegrationTest {
     private void register(String email) throws Exception {
         mockMvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
                         .content(json(Map.of("email", email, "password", PASSWORD, "displayName", "Jane"))))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted());
     }
 
     private JsonNode login(String email, String password) throws Exception {

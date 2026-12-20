@@ -47,7 +47,7 @@ export const accountApi = {
       body: JSON.stringify({ email, password, deviceId: deviceId() }),
     }),
   register: (displayName: string, email: string, password: string) =>
-    request<UserProfile>('/bff/auth/register', {
+    request<void>('/bff/auth/register', {
       method: 'POST',
       body: JSON.stringify({ displayName, email, password }),
     }),

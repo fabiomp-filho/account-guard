@@ -14,16 +14,10 @@ interface LoginLocationState {
   registeredEmail?: string;
 }
 
-const SECONDS_PER_MINUTE = 60;
-
 function loginErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) {
       return 'Email or password is incorrect.';
-    }
-    if (error.status === 429) {
-      const minutes = Math.max(1, Math.ceil((error.retryAfterSeconds ?? SECONDS_PER_MINUTE) / SECONDS_PER_MINUTE));
-      return `Too many failed attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
     }
   }
   return 'Could not sign in. Check your connection and try again.';
@@ -53,7 +47,7 @@ export function LoginPage() {
   return (
     <AuthLayout title="Sign in">
       {registeredEmail && !error && (
-        <Alert type="success" showIcon style={{ marginBottom: 24 }} title="Account created. Sign in to continue." />
+        <Alert type="info" showIcon style={{ marginBottom: 24 }} title="Sign in with the password you just chose." />
       )}
       {error && <Alert type="error" showIcon style={{ marginBottom: 24 }} title={error} />}
       <Form<LoginForm> layout="vertical" requiredMark={false} onFinish={onFinish} initialValues={{ email: registeredEmail }}>

@@ -30,13 +30,13 @@ public class AuthServiceClient {
         this.restClient = restClient;
     }
 
-    public UserProfile register(String email, String password, String displayName) {
-        return restClient.post()
+    public void register(String email, String password, String displayName) {
+        restClient.post()
                 .uri(REGISTER_PATH)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of(EMAIL, email, PASSWORD, password, DISPLAY_NAME, displayName))
                 .retrieve()
-                .body(UserProfile.class);
+                .toBodilessEntity();
     }
 
     /**

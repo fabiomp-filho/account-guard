@@ -4,7 +4,6 @@ import com.fabiomartins.accountguard.auth.api.dto.LoginRequest;
 import com.fabiomartins.accountguard.auth.api.dto.RefreshTokenRequest;
 import com.fabiomartins.accountguard.auth.api.dto.RegisterRequest;
 import com.fabiomartins.accountguard.auth.api.dto.TokenResponse;
-import com.fabiomartins.accountguard.auth.api.dto.UserResponse;
 import com.fabiomartins.accountguard.auth.application.AuthService;
 import com.fabiomartins.accountguard.auth.application.LoginCommand;
 import com.fabiomartins.accountguard.auth.application.UserService;
@@ -30,10 +29,11 @@ public class AuthController {
         this.userService = userService;
     }
 
+    /** Always 202 with no body, whether or not the email was already registered. */
     @PostMapping("/register")
-    @ResponseStatus(HttpStatus.CREATED)
-    public UserResponse register(@Valid @RequestBody RegisterRequest request) {
-        return UserResponse.from(userService.register(request.toCommand()));
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void register(@Valid @RequestBody RegisterRequest request) {
+        userService.register(request.toCommand());
     }
 
     @PostMapping("/login")

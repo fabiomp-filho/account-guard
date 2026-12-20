@@ -2,7 +2,6 @@
 export const CSRF_COOKIE = 'XSRF-TOKEN';
 export const CSRF_HEADER = 'X-XSRF-TOKEN';
 export const CONTENT_TYPE_HEADER = 'Content-Type';
-export const RETRY_AFTER_HEADER = 'Retry-After';
 export const TRACE_ID_HEADER = 'X-Trace-Id';
 
 const JSON_MEDIA_TYPE = 'application/json';
@@ -12,15 +11,12 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export class ApiError extends Error {
   readonly status: number;
   readonly detail?: string;
-  readonly retryAfterSeconds?: number;
   readonly traceId?: string;
 
   constructor(status: number, detail: string | undefined, headers: Headers) {
     super(detail ?? `Request failed with status ${status}`);
     this.status = status;
     this.detail = detail;
-    const retryAfter = headers.get(RETRY_AFTER_HEADER);
-    this.retryAfterSeconds = retryAfter ? Number(retryAfter) : undefined;
     this.traceId = headers.get(TRACE_ID_HEADER) ?? undefined;
   }
 }

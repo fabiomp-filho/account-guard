@@ -24,8 +24,8 @@ public class SignInService {
         this.clock = clock;
     }
 
-    public UserProfile register(String email, String password, String displayName) {
-        return authServiceClient.register(email, password, displayName);
+    public void register(String email, String password, String displayName) {
+        authServiceClient.register(email, password, displayName);
     }
 
     public SignedInUser login(LoginCommand command) {
