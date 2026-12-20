@@ -20,7 +20,7 @@ COPY web-bff/src web-bff/src
 COPY --from=frontend /frontend/dist web-bff/src/main/resources/static
 RUN mvn -B -q -pl web-bff package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 RUN addgroup -S app && adduser -S app -G app
 USER app
 WORKDIR /app
