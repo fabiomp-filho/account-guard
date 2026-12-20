@@ -18,15 +18,16 @@ class LoginThrottleTest {
             new LoginProtectionProperties(3, BASE_DELAY, MAX_DELAY, MAX_JITTER, Duration.ofMinutes(15)));
 
     @Test
-    void firstAttemptsAreNotDelayed() {
+    void attemptsWithinTheFreeAllowanceAreNotDelayed() {
         assertThat(throttle.delayFor(0)).isZero();
-        assertThat(throttle.delayFor(3)).isZero();
+        assertThat(throttle.delayFor(2)).isZero();
     }
 
     @Test
     void delayGrowsExponentiallyWithJitter() {
-        assertThat(throttle.delayFor(4)).isBetween(BASE_DELAY, BASE_DELAY.plus(MAX_JITTER));
-        assertThat(throttle.delayFor(6)).isBetween(BASE_DELAY.multipliedBy(4), BASE_DELAY.multipliedBy(4).plus(MAX_JITTER));
+        assertThat(throttle.delayFor(3)).as("first attempt after the free ones")
+                .isBetween(BASE_DELAY, BASE_DELAY.plus(MAX_JITTER));
+        assertThat(throttle.delayFor(5)).isBetween(BASE_DELAY.multipliedBy(4), BASE_DELAY.multipliedBy(4).plus(MAX_JITTER));
     }
 
     @Test

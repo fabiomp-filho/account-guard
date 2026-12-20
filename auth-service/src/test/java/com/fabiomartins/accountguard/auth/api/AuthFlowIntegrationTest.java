@@ -41,6 +41,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthFlowIntegrationTest {
 
     private static final String PASSWORD = "s3cret-password";
+    /** Matches account-guard.login-protection in application.yml. */
+    private static final int FREE_ATTEMPTS = 3;
+    private static final Duration MIN_DELAY_AFTER_FREE_ATTEMPTS = Duration.ofMillis(250);
     private static final String TRACEPARENT_HEADER = "traceparent";
 
     @Autowired
@@ -106,6 +109,21 @@ class AuthFlowIntegrationTest {
         }
 
         login(email, PASSWORD);
+    }
+
+    @Test
+    void repeatedFailuresAreSlowedDownWithoutChangingTheAnswer() throws Exception {
+        String email = uniqueEmail();
+        register(email);
+        for (int attempt = 0; attempt < FREE_ATTEMPTS; attempt++) {
+            mockMvc.perform(loginRequest(email, "wrong-password")).andExpect(status().isUnauthorized());
+        }
+
+        long start = System.nanoTime();
+        mockMvc.perform(loginRequest(email, "wrong-password")).andExpect(status().isUnauthorized());
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+
+        assertThat(elapsed).isGreaterThanOrEqualTo(MIN_DELAY_AFTER_FREE_ATTEMPTS);
     }
 
     @Test

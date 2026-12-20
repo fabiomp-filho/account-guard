@@ -297,21 +297,22 @@ Both services expose `/actuator/health` (with liveness and readiness probes) and
 mvn verify
 ```
 
-Unit tests cover the login flow and the risk rules. The BFF is tested against a mock
-backend: tokens kept out of responses, CAPTCHA verified only when challenged and
-failing exactly like a wrong password, step-up sign-ins waiting for the emailed code
-and discarded (tokens revoked) after too many wrong codes, CSRF enforcement, single refresh of an expiring
-token, logout revoking the refresh token, and the client IP forwarded to auth-service.
-device-service has unit tests for token signing and key rotation, fingerprint
-similarity and the reputation rules, and an integration test against Redis: same id
-from the cookie, re-identification on the same network only, forged tokens rejected,
-and escalation under credential stuffing. The gateway is tested against a
-mock backend: routing, JWT rejection, trace propagation and removal of forged
-`traceparent` and `X-Forwarded-For` headers. Integration tests start
-PostgreSQL, Redis, MongoDB and Kafka with Testcontainers and check the full flows:
-register → login → protected resource → token rotation, no lockout after repeated
-failures, identical answers for unknown and known emails, event
-publishing, new-device detection and duplicate event handling.
+Unit tests cover the pure rules (risk policy, reputation score, fingerprint similarity,
+token signing and key rotation, throttle delays) and the login flow with mocks.
+Integration tests run against real PostgreSQL, Redis, MongoDB and Kafka with
+Testcontainers:
+
+| Module | What is proven |
+|--------|----------------|
+| auth-service | register, login, protected resource, refresh token rotation; no lockout after repeated failures but the slowdown is applied; identical answers for unknown and known emails; taken emails look like new ones; login events carry the trace context |
+| risk-service | new device flagged as high risk and published to `risk.login-flagged`; redelivered events processed once |
+| device-service | scenarios with test users: Alice keeps her device across networks and after clearing cookies; Bob, on the same laptop model in her office, is not merged with her; Mallory trying many accounts ends in step-up and cannot forge device ids; a distributed attack on Carol from fresh devices still raises a CAPTCHA; cookies signed with the previous key are re-signed; counters never store emails |
+| web-bff | over real HTTP with sessions in real Redis: cookie attributes, step-up sign-in surviving the round trip through Redis, session removed on sign-out. Against a mock backend: tokens never in responses, CSRF enforcement, single refresh of an expiring token, CAPTCHA verified only when challenged and failing exactly like a wrong password, wrong codes discarding the pending sign-in |
+| api-gateway | routing, JWT rejection, trace propagation, forged `traceparent` and `X-Forwarded-For` dropped |
+| notification-service | Kafka events become emails |
+
+Event contracts in `contracts/` are checked on both sides of every topic (see
+[contracts/README.md](contracts/README.md)).
 
 ## Roadmap
 

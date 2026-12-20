@@ -56,8 +56,12 @@ public class LoginThrottle {
         redis.delete(key(email));
     }
 
+    /**
+     * @param failures failed attempts before the current one; once {@code freeAttempts}
+     *                 have failed, every further attempt waits
+     */
     Duration delayFor(long failures) {
-        long throttledAttempts = failures - properties.freeAttempts();
+        long throttledAttempts = failures - properties.freeAttempts() + 1;
         if (throttledAttempts <= 0) {
             return Duration.ZERO;
         }
