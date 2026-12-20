@@ -107,6 +107,14 @@ services do not need the extra indirection.
   hashes. The score maps to a challenge (none, CAPTCHA, step-up) with thresholds that
   move randomly by a few points, so they cannot be found by probing. Only the decision
   leaves the service; score and reasons go to logs and metrics.
+- **Invisible CAPTCHA, enforced only when needed.** The web app runs Cloudflare
+  Turnstile on every sign-in and always sends its token. The BFF verifies it only when
+  device-service asks for a challenge, before the password is checked. A failed
+  challenge, a wrong password and an unknown email all get the same `401` body, so a
+  client cannot tell which defence stopped it. If device-service is unavailable, every
+  attempt is treated as unknown and needs a valid CAPTCHA. Local setups use
+  Cloudflare's public test keys; real keys come from `CAPTCHA_SITE_KEY` and
+  `CAPTCHA_SECRET_KEY`.
 - **Edges talk to services directly.** The BFF calls the services over the internal
   network instead of going through the gateway; otherwise every web login would look
   like it came from the BFF's IP. Both edges forward the real client IP themselves.
@@ -269,7 +277,8 @@ mvn verify
 ```
 
 Unit tests cover the login flow and the risk rules. The BFF is tested against a mock
-backend: tokens kept out of responses, CSRF enforcement, single refresh of an expiring
+backend: tokens kept out of responses, CAPTCHA verified only when challenged and
+failing exactly like a wrong password, CSRF enforcement, single refresh of an expiring
 token, logout revoking the refresh token, and the client IP forwarded to auth-service.
 device-service has unit tests for token signing and key rotation, fingerprint
 similarity and the reputation rules, and an integration test against Redis: same id

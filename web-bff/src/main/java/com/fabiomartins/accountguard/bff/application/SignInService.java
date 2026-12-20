@@ -2,8 +2,10 @@ package com.fabiomartins.accountguard.bff.application;
 
 import com.fabiomartins.accountguard.bff.infrastructure.client.AuthServiceClient;
 import com.fabiomartins.accountguard.bff.infrastructure.client.AuthTokens;
+import com.fabiomartins.accountguard.bff.infrastructure.client.CaptchaVerifier;
 import com.fabiomartins.accountguard.bff.infrastructure.client.DeviceIdentity;
 import com.fabiomartins.accountguard.bff.infrastructure.client.DownstreamException;
+import com.fabiomartins.accountguard.bff.infrastructure.client.LoginChallenge;
 import com.fabiomartins.accountguard.bff.infrastructure.client.UserProfile;
 import com.fabiomartins.accountguard.bff.infrastructure.session.TokenSession;
 import org.slf4j.Logger;
@@ -25,11 +27,16 @@ public class SignInService {
 
     private final AuthServiceClient authServiceClient;
     private final DeviceGuard deviceGuard;
+    private final CaptchaVerifier captchaVerifier;
     private final Clock clock;
 
-    public SignInService(AuthServiceClient authServiceClient, DeviceGuard deviceGuard, Clock clock) {
+    public SignInService(AuthServiceClient authServiceClient,
+                         DeviceGuard deviceGuard,
+                         CaptchaVerifier captchaVerifier,
+                         Clock clock) {
         this.authServiceClient = authServiceClient;
         this.deviceGuard = deviceGuard;
+        this.captchaVerifier = captchaVerifier;
         this.clock = clock;
     }
 
@@ -38,22 +45,35 @@ public class SignInService {
     }
 
     /**
-     * The device id comes from device-service (signed cookie), never from the browser,
-     * so the risk analysis downstream cannot be fooled by a made-up device id.
+     * <ol>
+     *   <li>Identify the device from its signed cookie (never from a browser-chosen id).</li>
+     *   <li>Ask device-service which challenge applies; verify the CAPTCHA token only when
+     *       one is required. The web app always sends a token, so the client cannot see
+     *       whether it was challenged.</li>
+     *   <li>Check the credentials with auth-service.</li>
+     * </ol>
+     * Every refusal ends in the same {@link LoginRejectedException}.
      */
     public SignedInUser login(LoginCommand command) {
         Optional<DeviceIdentity> device = deviceGuard.identify(command.deviceToken(), command.clientIp(), Map.of());
         String deviceId = device.map(identity -> identity.deviceId().toString()).orElse(UNIDENTIFIED_DEVICE);
+
+        LoginChallenge challenge = deviceGuard.assess(device, command.clientIp(), command.email());
+        if (challenge != LoginChallenge.NONE && !captchaVerifier.verify(command.captchaToken(), command.clientIp())) {
+            deviceGuard.recordOutcome(device, command.clientIp(), command.email(), false);
+            throw new LoginRejectedException();
+        }
 
         AuthTokens tokens;
         try {
             tokens = authServiceClient.login(
                     command.email(), command.password(), deviceId, command.clientIp(), command.userAgent());
         } catch (DownstreamException rejected) {
-            if (rejected.getStatus().value() == UNAUTHORIZED) {
-                deviceGuard.recordOutcome(device, command.clientIp(), command.email(), false);
+            if (rejected.getStatus().value() != UNAUTHORIZED) {
+                throw rejected;
             }
-            throw rejected;
+            deviceGuard.recordOutcome(device, command.clientIp(), command.email(), false);
+            throw new LoginRejectedException();
         }
         deviceGuard.recordOutcome(device, command.clientIp(), command.email(), true);
 

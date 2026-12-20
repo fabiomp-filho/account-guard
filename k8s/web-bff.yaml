@@ -22,6 +22,9 @@ spec:
             - { name: RISK_SERVICE_URI, value: "http://risk-service:8082" }
             - { name: DEVICE_SERVICE_URI, value: "http://device-service:8083" }
             - { name: OTLP_TRACING_ENDPOINT, value: "http://jaeger:4318/v1/traces" }
+          envFrom:
+            - secretRef:
+                name: web-bff-secrets
           resources:
             requests: { cpu: 250m, memory: 384Mi }
             limits: { memory: 512Mi }

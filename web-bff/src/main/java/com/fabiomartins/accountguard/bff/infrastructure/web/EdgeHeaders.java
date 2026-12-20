@@ -16,6 +16,8 @@ public final class EdgeHeaders {
 
     public static final String X_FORWARDED_FOR = "X-Forwarded-For";
 
+    public static final String CAPTCHA_TOKEN = "X-Captcha-Token";
+
     public static final String CSRF_HEADER = "X-XSRF-TOKEN";
     public static final String CSRF_COOKIE = "XSRF-TOKEN";
 

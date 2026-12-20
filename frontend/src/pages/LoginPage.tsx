@@ -1,7 +1,9 @@
 import { Alert, Button, Form, Input, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { webAppConfig } from '../api/config';
 import { ApiError } from '../api/http';
+import { useInvisibleCaptcha } from '../captcha/useInvisibleCaptcha';
 import { AuthLayout } from '../components/AuthLayout';
 import { useSession } from '../session/SessionContext';
 
@@ -30,15 +32,24 @@ export function LoginPage() {
   const registeredEmail = (location.state as LoginLocationState | null)?.registeredEmail;
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
+  const [captchaSiteKey, setCaptchaSiteKey] = useState<string>();
+  const captcha = useInvisibleCaptcha(captchaSiteKey);
+
+  useEffect(() => {
+    webAppConfig()
+      .then((config) => setCaptchaSiteKey(config.captchaSiteKey))
+      .catch(() => setCaptchaSiteKey(undefined));
+  }, []);
 
   const onFinish = async ({ email, password }: LoginForm) => {
     setError(undefined);
     setSubmitting(true);
     try {
-      await signIn(email, password);
+      await signIn(email, password, await captcha.takeToken());
       navigate('/', { replace: true });
     } catch (signInError) {
       setError(loginErrorMessage(signInError));
+      captcha.reset();
     } finally {
       setSubmitting(false);
     }
@@ -57,6 +68,7 @@ export function LoginPage() {
         <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password.' }]}>
           <Input.Password autoComplete="current-password" size="large" autoFocus={Boolean(registeredEmail)} />
         </Form.Item>
+        <div ref={captcha.containerRef} />
         <Button type="primary" htmlType="submit" size="large" block loading={submitting}>
           Sign in
         </Button>

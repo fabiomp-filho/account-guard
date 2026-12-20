@@ -3,6 +3,7 @@ export const CSRF_COOKIE = 'XSRF-TOKEN';
 export const CSRF_HEADER = 'X-XSRF-TOKEN';
 export const CONTENT_TYPE_HEADER = 'Content-Type';
 export const TRACE_ID_HEADER = 'X-Trace-Id';
+export const CAPTCHA_TOKEN_HEADER = 'X-Captcha-Token';
 
 const JSON_MEDIA_TYPE = 'application/json';
 const SESSION_PATH = '/bff/session';

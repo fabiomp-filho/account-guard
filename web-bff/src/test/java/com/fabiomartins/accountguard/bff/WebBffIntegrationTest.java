@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -54,6 +55,8 @@ class WebBffIntegrationTest {
     private static final String IDENTIFY_PATH = "/internal/v1/devices/identify";
     private static final String ASSESSMENT_PATH = "/internal/v1/login-assessments";
     private static final String OUTCOME_PATH = "/internal/v1/login-outcomes";
+    private static final String CAPTCHA_VERIFY_PATH = "/turnstile/v0/siteverify";
+    private static final String VALID_CAPTCHA_TOKEN = "valid-captcha-token";
     private static final String DEVICE_COOKIE = "agd";
     private static final String DEVICE_ID = "7d4c2a10-8f3e-4b6a-9c1d-2e5f6a7b8c9d";
     private static final String DEVICE_TOKEN = DEVICE_ID + ".1766248800.k1.signature";
@@ -68,6 +71,7 @@ class WebBffIntegrationTest {
 
     private static final MockWebServer backend = new MockWebServer();
     private static final AtomicLong loginTokenLifetimeSeconds = new AtomicLong(900);
+    private static final AtomicReference<String> challenge = new AtomicReference<>("NONE");
     private static final List<RecordedRequest> received = new ArrayList<>();
 
     @Autowired
@@ -101,7 +105,11 @@ class WebBffIntegrationTest {
                     return json("{\"deviceId\":\"" + DEVICE_ID + "\",\"token\":\"" + DEVICE_TOKEN + "\"}");
                 }
                 if (path.startsWith(ASSESSMENT_PATH)) {
-                    return json("{\"challenge\":\"NONE\"}");
+                    return json("{\"challenge\":\"" + challenge.get() + "\"}");
+                }
+                if (path.startsWith(CAPTCHA_VERIFY_PATH)) {
+                    boolean valid = request.getBody().clone().readUtf8().contains("response=" + VALID_CAPTCHA_TOKEN);
+                    return json("{\"success\":" + valid + "}");
                 }
                 if (path.startsWith(OUTCOME_PATH)) {
                     return new MockResponse().setResponseCode(HttpStatus.NO_CONTENT.value());
@@ -123,11 +131,13 @@ class WebBffIntegrationTest {
         registry.add("AUTH_SERVICE_URI", () -> backendUri);
         registry.add("RISK_SERVICE_URI", () -> backendUri);
         registry.add("DEVICE_SERVICE_URI", () -> backendUri);
+        registry.add("CAPTCHA_VERIFY_URL", () -> backendUri + CAPTCHA_VERIFY_PATH);
     }
 
     @BeforeEach
     void reset() throws InterruptedException {
         loginTokenLifetimeSeconds.set(900);
+        challenge.set("NONE");
         received.clear();
         drainBackend();
     }
@@ -176,6 +186,49 @@ class WebBffIntegrationTest {
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
 
         assertThat(backendRequest(IDENTIFY_PATH).getBody().readUtf8()).contains(DEVICE_TOKEN);
+    }
+
+    @Test
+    void unchallengedLoginDoesNotVerifyCaptcha() throws Exception {
+        mockMvc.perform(loginRequest(csrfCookie(), "s3cret-password")).andExpect(status().isOk());
+
+        assertThat(backendRequests(CAPTCHA_VERIFY_PATH)).isEmpty();
+    }
+
+    @Test
+    void challengedLoginWithoutValidCaptchaLooksLikeAWrongPassword() throws Exception {
+        String wrongPassword = mockMvc.perform(loginRequest(csrfCookie(), WRONG_PASSWORD))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+        backendRequests("");
+        received.clear();
+        challenge.set("CAPTCHA");
+
+        String failedCaptcha = mockMvc.perform(loginRequest(csrfCookie(), "s3cret-password")
+                        .header(EdgeHeaders.CAPTCHA_TOKEN, "forged-token"))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(failedCaptcha).isEqualTo(wrongPassword);
+        assertThat(backendRequests(LOGIN_PATH)).as("credentials not checked").isEmpty();
+    }
+
+    @Test
+    void challengedLoginWithValidCaptchaSignsIn() throws Exception {
+        challenge.set("CAPTCHA");
+
+        mockMvc.perform(loginRequest(csrfCookie(), "s3cret-password").header(EdgeHeaders.CAPTCHA_TOKEN, VALID_CAPTCHA_TOKEN))
+                .andExpect(status().isOk());
+
+        assertThat(backendRequest(CAPTCHA_VERIFY_PATH).getBody().readUtf8()).contains("remoteip=" + LOOPBACK_IP);
+    }
+
+    @Test
+    void webAppGetsOnlyThePublicCaptchaKey() throws Exception {
+        mockMvc.perform(get("/bff/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.captchaSiteKey").isNotEmpty())
+                .andExpect(content().string(not(containsString("secret"))));
     }
 
     @Test

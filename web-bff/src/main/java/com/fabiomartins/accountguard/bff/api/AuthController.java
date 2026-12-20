@@ -10,6 +10,7 @@ import com.fabiomartins.accountguard.bff.infrastructure.client.UserProfile;
 import com.fabiomartins.accountguard.bff.infrastructure.session.SessionAuthenticator;
 import com.fabiomartins.accountguard.bff.infrastructure.session.SessionTokenStore;
 import com.fabiomartins.accountguard.bff.infrastructure.web.DeviceCookie;
+import com.fabiomartins.accountguard.bff.infrastructure.web.EdgeHeaders;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -60,6 +61,7 @@ public class AuthController {
                 request.email(),
                 request.password(),
                 deviceCookie.read(httpRequest).orElse(null),
+                httpRequest.getHeader(EdgeHeaders.CAPTCHA_TOKEN),
                 httpRequest.getRemoteAddr(),
                 httpRequest.getHeader(HttpHeaders.USER_AGENT));
         SignedInUser user = signInService.login(command);

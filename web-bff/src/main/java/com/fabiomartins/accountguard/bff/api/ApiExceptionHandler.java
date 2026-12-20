@@ -1,5 +1,6 @@
 package com.fabiomartins.accountguard.bff.api;
 
+import com.fabiomartins.accountguard.bff.application.LoginRejectedException;
 import com.fabiomartins.accountguard.bff.infrastructure.client.DownstreamException;
 import com.fabiomartins.accountguard.bff.infrastructure.session.SessionAuthenticator;
 import com.fabiomartins.accountguard.bff.infrastructure.session.SessionExpiredException;
@@ -28,6 +29,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 .headers(ex.getHeaders())
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(ex.getBody());
+    }
+
+    @ExceptionHandler(LoginRejectedException.class)
+    public ProblemDetail handleLoginRejected(LoginRejectedException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
     }
 
     @ExceptionHandler(SessionExpiredException.class)

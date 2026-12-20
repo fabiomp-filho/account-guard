@@ -45,6 +45,11 @@ account-guard:
     auth-service-uri: ${AUTH_SERVICE_URI:http://localhost:8081}
     risk-service-uri: ${RISK_SERVICE_URI:http://localhost:8082}
     device-service-uri: ${DEVICE_SERVICE_URI:http://localhost:8083}
+  captcha:
+    # Cloudflare's public test keys (always pass). Real keys come from the environment.
+    site-key: ${CAPTCHA_SITE_KEY:1x00000000000000000000AA}
+    secret-key: ${CAPTCHA_SECRET_KEY:1x0000000000000000000000000000000AA}
+    verify-url: ${CAPTCHA_VERIFY_URL:https://challenges.cloudflare.com/turnstile/v0/siteverify}
   device-cookie:
     name: agd
     secure: ${DEVICE_COOKIE_SECURE:false}

@@ -5,7 +5,7 @@ import { identifyDevice } from '../device/signals';
 interface SessionState {
   user: UserProfile | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string, captchaToken: string | undefined) => Promise<void>;
   signOut: () => Promise<void>;
   expire: () => void;
 }
@@ -24,8 +24,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    setUser(await accountApi.login(email, password));
+  const signIn = useCallback(async (email: string, password: string, captchaToken: string | undefined) => {
+    setUser(await accountApi.login(email, password, captchaToken));
   }, []);
 
   const signOut = useCallback(async () => {

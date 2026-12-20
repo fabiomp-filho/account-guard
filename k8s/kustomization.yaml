@@ -19,3 +19,7 @@ secretGenerator:
     literals:
       - DEVICE_TOKEN_KEY_K1=dev-only-device-token-key-change-me
       - ACCOUNT_KEY_SECRET=dev-only-account-key-secret-change-me
+  - name: web-bff-secrets
+    literals:
+      # Cloudflare Turnstile test secret (always passes)
+      - CAPTCHA_SECRET_KEY=1x0000000000000000000000000000000AA

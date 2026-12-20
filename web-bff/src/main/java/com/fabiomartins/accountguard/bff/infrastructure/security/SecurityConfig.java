@@ -21,8 +21,8 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
  *   <li>The session cookie is HttpOnly, so scripts cannot read it; tokens never reach the browser.</li>
  *   <li>CSRF: the token is sent in a readable cookie ({@value EdgeHeaders#CSRF_COOKIE}) and must come back
  *       in the {@value EdgeHeaders#CSRF_HEADER} header on every state-changing request, login included.</li>
- *   <li>Content Security Policy only allows the app's own scripts. Inline styles are allowed because
- *       Ant Design injects its CSS at runtime.</li>
+ *   <li>Content Security Policy only allows the app's own scripts and the CAPTCHA widget.
+ *       Inline styles are allowed because Ant Design injects its CSS at runtime.</li>
  * </ul>
  */
 @Configuration
@@ -30,10 +30,13 @@ public class SecurityConfig {
 
     private static final String AUTH_ENDPOINTS = "/bff/auth/**";
     private static final String DEVICE_ENDPOINT = "/bff/device";
+    private static final String CONFIG_ENDPOINT = "/bff/config";
+    private static final String CAPTCHA_ORIGIN = "https://challenges.cloudflare.com";
     private static final String BFF_ENDPOINTS = "/bff/**";
     private static final String CONTENT_SECURITY_POLICY = String.join("; ",
             "default-src 'self'",
-            "script-src 'self'",
+            "script-src 'self' " + CAPTCHA_ORIGIN,
+            "frame-src " + CAPTCHA_ORIGIN,
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data:",
             "font-src 'self'",
@@ -68,6 +71,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, AUTH_ENDPOINTS, DEVICE_ENDPOINT).permitAll()
+                        .requestMatchers(HttpMethod.GET, CONFIG_ENDPOINT).permitAll()
                         .requestMatchers(BFF_ENDPOINTS).authenticated()
                         .anyRequest().permitAll())
                 .exceptionHandling(exceptions -> exceptions
