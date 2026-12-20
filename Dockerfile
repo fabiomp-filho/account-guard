@@ -18,7 +18,7 @@ COPY notification-service/src notification-service/src
 ARG SERVICE
 RUN mvn -B -q -pl ${SERVICE} package -DskipTests
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 ARG SERVICE
 RUN addgroup -S app && adduser -S app -G app
 USER app
