@@ -15,4 +15,9 @@ public class KafkaTopicConfig {
     public NewTopic verificationCodeTopic(@Value("${account-guard.kafka.verification-code-topic}") String topic) {
         return TopicBuilder.name(topic).partitions(PARTITIONS).replicas(1).build();
     }
+
+    @Bean
+    public NewTopic sessionsRevokedTopic(@Value("${account-guard.kafka.sessions-revoked-topic}") String topic) {
+        return TopicBuilder.name(topic).partitions(PARTITIONS).replicas(1).build();
+    }
 }

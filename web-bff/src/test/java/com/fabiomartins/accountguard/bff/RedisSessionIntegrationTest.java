@@ -2,6 +2,7 @@ package com.fabiomartins.accountguard.bff;
 
 import com.fabiomartins.accountguard.bff.infrastructure.messaging.VerificationCodePublisher;
 import com.fabiomartins.accountguard.bff.infrastructure.messaging.VerificationCodeRequestedEvent;
+import com.fabiomartins.accountguard.bff.infrastructure.session.UserSessionTerminator;
 import okhttp3.mockwebserver.Dispatcher;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -20,6 +21,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -31,6 +34,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,7 +46,7 @@ import static org.mockito.Mockito.verify;
  * survives serialization, and that the cookies have the intended attributes.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.kafka.admin.auto-create=false")
+        properties = {"spring.kafka.admin.auto-create=false", "spring.kafka.listener.auto-startup=false"})
 @Testcontainers
 class RedisSessionIntegrationTest {
 
@@ -53,6 +57,10 @@ class RedisSessionIntegrationTest {
     private static final String DEVICE_ID = "7d4c2a10-8f3e-4b6a-9c1d-2e5f6a7b8c9d";
     private static final String DEVICE_TOKEN = DEVICE_ID + ".1766248800.k1.signature";
     private static final String ALICE_LOGIN = "{\"email\":\"alice@example.com\",\"password\":\"correct-horse-battery\"}";
+    private static final UUID ALICE_ID = UUID.fromString("6c1b8f8e-3c4e-4c2b-9b0e-5f6d7e8f9a0b");
+    private static final String BOB_LOGIN = "{\"email\":\"bob@example.com\",\"password\":\"correct-horse-battery\"}";
+    private static final String BOB_PROFILE =
+            "{\"id\":\"9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d\",\"email\":\"bob@example.com\",\"displayName\":\"Bob\",\"createdAt\":\"2026-01-01T10:00:00Z\"}";
     private static final String ALICE_PROFILE =
             "{\"id\":\"6c1b8f8e-3c4e-4c2b-9b0e-5f6d7e8f9a0b\",\"email\":\"alice@example.com\",\"displayName\":\"Alice\",\"createdAt\":\"2026-01-01T10:00:00Z\"}";
 
@@ -69,6 +77,12 @@ class RedisSessionIntegrationTest {
 
     @Autowired
     private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private UserSessionTerminator sessionTerminator;
+
+    @Autowired
+    private SessionRepository<? extends Session> sessionRepository;
 
     @MockitoBean
     private VerificationCodePublisher verificationCodePublisher;
@@ -89,10 +103,12 @@ class RedisSessionIntegrationTest {
                     return json("{\"success\":true}");
                 }
                 if (path.startsWith("/api/v1/auth/login")) {
-                    return json("{\"accessToken\":\"access-1\",\"refreshToken\":\"refresh-1\",\"expiresIn\":900}");
+                    String user = request.getBody().clone().readUtf8().contains("bob@") ? "bob" : "alice";
+                    return json("{\"accessToken\":\"" + user + "\",\"refreshToken\":\"refresh-1\",\"expiresIn\":900}");
                 }
                 if (path.startsWith("/api/v1/users/me")) {
-                    return json(ALICE_PROFILE);
+                    boolean bob = "Bearer bob".equals(request.getHeader(HttpHeaders.AUTHORIZATION));
+                    return json(bob ? BOB_PROFILE : ALICE_PROFILE);
                 }
                 if (path.startsWith("/api/v1/me/logins") || path.startsWith("/api/v1/me/devices")) {
                     return json("[]");
@@ -154,7 +170,7 @@ class RedisSessionIntegrationTest {
     }
 
     @Test
-    void signOutRemovesTheSessionFromRedis() {
+    void signOutEndsTheSessionInRedis() {
         TestBrowser browser = new TestBrowser(port);
         browser.post("/bff/auth/login", ALICE_LOGIN);
         String sessionId = browser.cookie(SESSION_COOKIE);
@@ -163,7 +179,24 @@ class RedisSessionIntegrationTest {
 
         assertThat(sessionId).isNotNull();
         assertThat(browser.get("/bff/logins").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(redisTemplate.keys("account-guard:bff:session:sessions:" + decode(sessionId))).isEmpty();
+        // The indexed repository keeps an expired copy briefly for expiry events; it can no longer be loaded
+        assertThat(sessionRepository.findById(decode(sessionId))).isNull();
+    }
+
+    @Test
+    void endingAlicesSessionsSignsOutAllHerBrowsersButNotBob() {
+        TestBrowser laptop = new TestBrowser(port);
+        TestBrowser phone = new TestBrowser(port);
+        TestBrowser bob = new TestBrowser(port);
+        laptop.post("/bff/auth/login", ALICE_LOGIN);
+        phone.post("/bff/auth/login", ALICE_LOGIN);
+        bob.post("/bff/auth/login", BOB_LOGIN);
+
+        sessionTerminator.terminateAll(ALICE_ID);
+
+        assertThat(laptop.get("/bff/logins").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(phone.get("/bff/logins").getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(bob.get("/bff/logins").getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     private static String setCookie(TestBrowser browser, String name) {

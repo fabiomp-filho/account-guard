@@ -58,5 +58,11 @@ account-guard:
     max-delay: 4s
     max-jitter: 400ms
     window: 15m
+  password-reset:
+    token-ttl: 30m
+    cooldown: 1m
   kafka:
     login-succeeded-topic: auth.login-succeeded
+    password-changed-topic: account.password-changed
+    sessions-revoked-topic: account.sessions-revoked
+    password-reset-requested-topic: account.password-reset-requested

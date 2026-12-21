@@ -44,6 +44,9 @@ class NotificationFlowIntegrationTest {
     @Value("${account-guard.kafka.login-flagged-topic}")
     private String loginFlaggedTopic;
 
+    @Value("${account-guard.kafka.password-reset-requested-topic}")
+    private String passwordResetRequestedTopic;
+
     @Test
     void verificationCodeEventBecomesAnEmail() {
         kafkaTemplate.send(verificationCodeTopic, "jane@example.com", """
@@ -65,6 +68,17 @@ class NotificationFlowIntegrationTest {
 
         SimpleMailMessage sent = awaitEmailTo("bob@example.com");
         assertThat(sent.getSubject()).isEqualTo("New sign-in to your account");
+    }
+
+    @Test
+    void passwordResetEventBecomesAnEmailWithTheLink() {
+        kafkaTemplate.send(passwordResetRequestedTopic, "carol@example.com", """
+                {"eventId":"1d2c3b4a-5f6e-4d7c-9b8a-a1b2c3d4e5f6","email":"carol@example.com","displayName":"Carol",
+                 "resetToken":"reset-token-123","expiresAt":"2026-12-20T18:30:00Z"}
+                """);
+
+        SimpleMailMessage sent = awaitEmailTo("carol@example.com");
+        assertThat(sent.getText()).contains("/reset-password?token=reset-token-123");
     }
 
     private SimpleMailMessage awaitEmailTo(String recipient) {

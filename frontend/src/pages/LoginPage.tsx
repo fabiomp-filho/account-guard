@@ -13,8 +13,10 @@ interface LoginForm {
   password: string;
 }
 
-interface LoginLocationState {
+/** Set by pages that send the user here: a fresh account, or a password change that ended the session. */
+export interface LoginLocationState {
   registeredEmail?: string;
+  notice?: string;
 }
 
 function loginErrorMessage(error: unknown): string {
@@ -30,7 +32,7 @@ export function LoginPage() {
   const { signIn } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const registeredEmail = (location.state as LoginLocationState | null)?.registeredEmail;
+  const { registeredEmail, notice } = (location.state as LoginLocationState | null) ?? {};
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [captchaSiteKey, setCaptchaSiteKey] = useState<string>();
@@ -75,15 +77,25 @@ export function LoginPage() {
       )}
       {/* Kept mounted while the code is entered, so the CAPTCHA widget survives a restart */}
       <div hidden={Boolean(pendingEmail)}>
-        {registeredEmail && !error && (
-          <Alert type="info" showIcon style={{ marginBottom: 24 }} title="Sign in with the password you just chose." />
+        {(registeredEmail || notice) && !error && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 24 }}
+            title={notice ?? 'Sign in with the password you just chose.'}
+          />
         )}
         {error && <Alert type="error" showIcon style={{ marginBottom: 24 }} title={error} />}
         <Form<LoginForm> layout="vertical" requiredMark={false} onFinish={onFinish} initialValues={{ email: registeredEmail }}>
           <Form.Item name="email" label="Email" rules={[{ required: true, message: 'Enter your email.' }]}>
             <Input type="email" autoComplete="email" size="large" autoFocus={!registeredEmail} />
           </Form.Item>
-          <Form.Item name="password" label="Password" rules={[{ required: true, message: 'Enter your password.' }]}>
+          <Form.Item
+            name="password"
+            label="Password"
+            rules={[{ required: true, message: 'Enter your password.' }]}
+            extra={<Link to="/forgot-password">Forgot your password?</Link>}
+          >
             <Input.Password autoComplete="current-password" size="large" autoFocus={Boolean(registeredEmail)} />
           </Form.Item>
           <div ref={captcha.containerRef} />

@@ -54,6 +54,19 @@ export const accountApi = {
   verify: (code: string) =>
     request<UserProfile>('/bff/auth/verify', { method: 'POST', body: JSON.stringify({ code }) }),
   logout: () => request<void>('/bff/auth/logout', { method: 'POST' }),
+  requestPasswordReset: (email: string) =>
+    request<void>('/bff/auth/password-resets', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, newPassword: string) =>
+    request<void>('/bff/auth/password-resets/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ token, newPassword }),
+    }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>('/bff/account/password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  signOutEverywhere: () => request<void>('/bff/account/sign-out-everywhere', { method: 'POST' }),
   recentLogins: () => request<LoginActivity[]>('/bff/logins?limit=20'),
   devices: () => request<KnownDevice[]>('/bff/devices'),
 };

@@ -5,6 +5,7 @@ import { accountApi, type KnownDevice, type LoginActivity } from '../api/account
 import { ApiError } from '../api/http';
 import { AppHeader } from '../components/AppHeader';
 import { RiskTag } from '../components/RiskTag';
+import { SecuritySection } from '../components/SecuritySection';
 import { browserName, describeReasons, formatDateTime, formatRelative, shortDeviceId } from '../format';
 import { useSession } from '../session/SessionContext';
 import { palette } from '../theme';
@@ -184,6 +185,10 @@ export function ActivityPage() {
               style={{ border: `1px solid ${palette.line}`, borderRadius: 4 }}
               locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No devices yet." /> }}
             />
+          </Section>
+
+          <Section title="Security">
+            <SecuritySection />
           </Section>
         </div>
       </Layout.Content>

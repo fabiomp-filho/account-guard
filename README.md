@@ -163,6 +163,16 @@ services do not need the extra indirection.
 - **At-least-once and idempotent.** The consumer stores the `eventId` with a unique
   index and skips redelivered events. Failing records are retried 3 times and then
   sent to `auth.login-succeeded.DLT` so a poison message never blocks a partition.
+- **Password change and reset end every sign-in.** Rules live in auth-service, which
+  owns credentials and refresh tokens; the BFF only exposes the screens and forwards.
+  Refresh tokens are indexed per user in Redis, so changing or resetting the password
+  (or "sign out everywhere") revokes all of them at once. auth-service then publishes
+  `account.sessions-revoked`, and the BFF deletes that user's browser sessions from Redis
+  (Spring Session indexed by user id), so other devices are signed out right away instead
+  of when their access token expires. Changing the password needs the current one and is
+  slowed down like a login. Reset requests always answer `202`, publish without waiting for
+  the broker (no timing difference for unknown emails), send at most one link per email per
+  minute, and the link is single-use, valid for 30 minutes and stored only as a hash.
 - **Pure risk rules.** `RiskPolicy` has no framework code:
   new device → `HIGH`, known device from another IP → `MEDIUM`, otherwise `LOW`.
 - **One trace across the Kafka hop.** Micrometer Tracing with the OpenTelemetry bridge
@@ -179,6 +189,9 @@ services do not need the extra indirection.
 - The login event is published after authentication without a transactional outbox:
   login has no database write to couple it with, and a broker outage must not block
   sign-in. A lost event means one login is not assessed.
+- If the `account.sessions-revoked` event is lost, other browsers stay signed in only
+  until their access token expires: their next refresh is rejected because the refresh
+  tokens were already revoked.
 - The RSA signing key is generated at startup to keep local setup at zero steps.
   In production it would come from a secret store, with key rotation through JWKS.
 
@@ -276,6 +289,10 @@ All endpoints are called through the gateway at `http://localhost:8080`.
 | POST   | `/api/v1/auth/login`      | public | Returns access and refresh tokens    |
 | POST   | `/api/v1/auth/refresh`    | public | Rotates the refresh token            |
 | POST   | `/api/v1/auth/logout`     | public | Revokes a refresh token              |
+| POST   | `/api/v1/auth/password-resets` | public | Emails a reset link (always `202`) |
+| POST   | `/api/v1/auth/password-resets/confirm` | public | Sets a new password with the link's token |
+| POST   | `/api/v1/account/password` | JWT   | Changes the password (needs the current one) |
+| POST   | `/api/v1/account/sign-out-everywhere` | JWT | Revokes every refresh token of the user |
 | GET    | `/api/v1/users/me`        | JWT    | Current user profile                 |
 | GET    | `/.well-known/jwks.json`  | internal | Public signing keys (not routed by the gateway) |
 
@@ -304,12 +321,12 @@ Testcontainers:
 
 | Module | What is proven |
 |--------|----------------|
-| auth-service | register, login, protected resource, refresh token rotation; no lockout after repeated failures but the slowdown is applied; identical answers for unknown and known emails; taken emails look like new ones; login events carry the trace context |
+| auth-service | register, login, protected resource, refresh token rotation; no lockout after repeated failures but the slowdown is applied; identical answers for unknown and known emails; taken emails look like new ones; login events carry the trace context; password change and reset revoke every refresh token, a reset link works once, reset requests look the same for unknown emails |
 | risk-service | new device flagged as high risk and published to `risk.login-flagged`; redelivered events processed once |
 | device-service | scenarios with test users: Alice keeps her device across networks and after clearing cookies; Bob, on the same laptop model in her office, is not merged with her; Mallory trying many accounts ends in step-up and cannot forge device ids; a distributed attack on Carol from fresh devices still raises a CAPTCHA; cookies signed with the previous key are re-signed; counters never store emails |
-| web-bff | over real HTTP with sessions in real Redis: cookie attributes, step-up sign-in surviving the round trip through Redis, session removed on sign-out. Against a mock backend: tokens never in responses, CSRF enforcement, single refresh of an expiring token, CAPTCHA verified only when challenged and failing exactly like a wrong password, wrong codes discarding the pending sign-in |
+| web-bff | over real HTTP with sessions in real Redis: cookie attributes, step-up sign-in surviving the round trip through Redis, session removed on sign-out, ending one user's sessions leaves other users signed in. Against a mock backend: tokens never in responses, CSRF enforcement, single refresh of an expiring token, CAPTCHA verified only when challenged and failing exactly like a wrong password, wrong codes discarding the pending sign-in, password change forwarding the access token and ending the session |
 | api-gateway | routing, JWT rejection, trace propagation, forged `traceparent` and `X-Forwarded-For` dropped |
-| notification-service | Kafka events become emails |
+| notification-service | Kafka events become emails, including the reset link |
 
 Event contracts in `contracts/` are checked on both sides of every topic (see
 [contracts/README.md](contracts/README.md)).

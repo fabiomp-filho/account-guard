@@ -20,6 +20,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Duration;
 import java.util.List;
@@ -41,6 +42,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AuthFlowIntegrationTest {
 
     private static final String PASSWORD = "s3cret-password";
+    private static final String NEW_PASSWORD = "brand-new-passphrase";
+    private static final String BEARER = "Bearer ";
     /** Matches account-guard.login-protection in application.yml. */
     private static final int FREE_ATTEMPTS = 3;
     private static final Duration MIN_DELAY_AFTER_FREE_ATTEMPTS = Duration.ofMillis(250);
@@ -57,6 +60,9 @@ class AuthFlowIntegrationTest {
 
     @Value("${account-guard.kafka.login-succeeded-topic}")
     private String loginTopic;
+
+    @Value("${account-guard.kafka.password-reset-requested-topic}")
+    private String resetTopic;
 
     @Test
     void registerLoginAccessProtectedResourceAndRefresh() throws Exception {
@@ -155,11 +161,121 @@ class AuthFlowIntegrationTest {
     }
 
     @Test
+    void changingThePasswordEndsEverySignIn() throws Exception {
+        String email = uniqueEmail();
+        register(email);
+        JsonNode laptop = login(email, PASSWORD);
+        JsonNode phone = login(email, PASSWORD);
+
+        mockMvc.perform(post("/api/v1/account/password")
+                        .header(HttpHeaders.AUTHORIZATION, BEARER + laptop.get("accessToken").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", PASSWORD, "newPassword", NEW_PASSWORD))))
+                .andExpect(status().isNoContent());
+
+        assertRefreshRejected(laptop);
+        assertRefreshRejected(phone);
+        mockMvc.perform(loginRequest(email, PASSWORD)).andExpect(status().isUnauthorized());
+        login(email, NEW_PASSWORD);
+    }
+
+    @Test
+    void wrongCurrentPasswordIsRejected() throws Exception {
+        String email = uniqueEmail();
+        register(email);
+        JsonNode tokens = login(email, PASSWORD);
+
+        mockMvc.perform(post("/api/v1/account/password")
+                        .header(HttpHeaders.AUTHORIZATION, BEARER + tokens.get("accessToken").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("currentPassword", "not-my-password", "newPassword", NEW_PASSWORD))))
+                .andExpect(status().isBadRequest());
+
+        login(email, PASSWORD);
+    }
+
+    @Test
+    void signOutEverywhereRevokesEveryRefreshToken() throws Exception {
+        String email = uniqueEmail();
+        register(email);
+        JsonNode laptop = login(email, PASSWORD);
+        JsonNode phone = login(email, PASSWORD);
+
+        mockMvc.perform(post("/api/v1/account/sign-out-everywhere")
+                        .header(HttpHeaders.AUTHORIZATION, BEARER + laptop.get("accessToken").asText()))
+                .andExpect(status().isNoContent());
+
+        assertRefreshRejected(laptop);
+        assertRefreshRejected(phone);
+    }
+
+    @Test
+    void passwordResetLinkWorksOnceAndEndsOldSignIns() throws Exception {
+        String email = uniqueEmail();
+        register(email);
+        JsonNode before = login(email, PASSWORD);
+
+        mockMvc.perform(post("/api/v1/auth/password-resets").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", email))))
+                .andExpect(status().isAccepted());
+        String resetToken = objectMapper.readTree(awaitEvent(resetTopic, email).value()).get("resetToken").asText();
+
+        confirmReset(resetToken).andExpect(status().isNoContent());
+        confirmReset(resetToken).andExpect(status().isBadRequest());
+
+        assertRefreshRejected(before);
+        login(email, NEW_PASSWORD);
+    }
+
+    @Test
+    void resetRequestLooksTheSameForUnknownEmails() throws Exception {
+        String known = uniqueEmail();
+        register(known);
+
+        String knownAnswer = mockMvc.perform(post("/api/v1/auth/password-resets").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", known))))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        String unknownAnswer = mockMvc.perform(post("/api/v1/auth/password-resets").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("email", uniqueEmail()))))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(unknownAnswer).isEqualTo(knownAnswer).isEmpty();
+    }
+
+    @Test
     void jwksExposesPublicKey() throws Exception {
         mockMvc.perform(get("/.well-known/jwks.json"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.keys[0].kty").value("RSA"))
                 .andExpect(jsonPath("$.keys[0].d").doesNotExist());
+    }
+
+    private ResultActions confirmReset(String resetToken) throws Exception {
+        return mockMvc.perform(post("/api/v1/auth/password-resets/confirm").contentType(MediaType.APPLICATION_JSON)
+                .content(json(Map.of("token", resetToken, "newPassword", NEW_PASSWORD))));
+    }
+
+    private void assertRefreshRejected(JsonNode tokens) throws Exception {
+        mockMvc.perform(post("/api/v1/auth/refresh").contentType(MediaType.APPLICATION_JSON)
+                        .content(json(Map.of("refreshToken", tokens.get("refreshToken").asText()))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private ConsumerRecord<String, String> awaitEvent(String topic, String key) {
+        try (KafkaConsumer<String, String> consumer = newConsumer()) {
+            consumer.subscribe(List.of(topic));
+            long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+            while (System.nanoTime() < deadline) {
+                for (ConsumerRecord<String, String> record : consumer.poll(Duration.ofMillis(500))) {
+                    if (key.equals(record.key())) {
+                        return record;
+                    }
+                }
+            }
+        }
+        throw new AssertionError("No event on " + topic + " for " + key);
     }
 
     private void register(String email) throws Exception {

@@ -12,7 +12,7 @@ public class SpaForwardController {
 
     private static final String SPA_ENTRY_POINT = "forward:/index.html";
 
-    @GetMapping({"/", "/login", "/register"})
+    @GetMapping({"/", "/login", "/register", "/forgot-password", "/reset-password"})
     public String spa() {
         return SPA_ENTRY_POINT;
     }

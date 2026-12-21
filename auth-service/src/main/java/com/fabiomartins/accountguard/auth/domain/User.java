@@ -48,6 +48,10 @@ public class User {
         return new User(UUID.randomUUID(), normalizeEmail(email), passwordHash, displayName.strip(), Instant.now());
     }
 
+    public void changePassword(String newPasswordHash) {
+        this.passwordHash = Objects.requireNonNull(newPasswordHash, "newPasswordHash must not be null");
+    }
+
     public static String normalizeEmail(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
     }

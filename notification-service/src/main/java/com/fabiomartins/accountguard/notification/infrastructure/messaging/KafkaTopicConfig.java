@@ -24,4 +24,15 @@ public class KafkaTopicConfig {
     public NewTopic loginFlaggedTopic(@Value("${account-guard.kafka.login-flagged-topic}") String topic) {
         return TopicBuilder.name(topic).partitions(PARTITIONS).replicas(1).build();
     }
+
+    @Bean
+    public NewTopic passwordResetRequestedTopic(
+            @Value("${account-guard.kafka.password-reset-requested-topic}") String topic) {
+        return TopicBuilder.name(topic).partitions(PARTITIONS).replicas(1).build();
+    }
+
+    @Bean
+    public NewTopic passwordChangedTopic(@Value("${account-guard.kafka.password-changed-topic}") String topic) {
+        return TopicBuilder.name(topic).partitions(PARTITIONS).replicas(1).build();
+    }
 }

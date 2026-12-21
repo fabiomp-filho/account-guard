@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { accountApi } from '../api/account';
 import { ApiError } from '../api/http';
 import { AuthLayout } from '../components/AuthLayout';
+import { MIN_PASSWORD_LENGTH, newPasswordRules } from '../components/NewPasswordFields';
 
 interface RegisterForm {
   displayName: string;
@@ -11,8 +12,6 @@ interface RegisterForm {
   password: string;
 }
 
-const MIN_PASSWORD_LENGTH = 8;
-const MAX_PASSWORD_LENGTH = 72;
 
 function registerErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.status === 400) {
@@ -60,11 +59,7 @@ export function RegisterPage() {
           name="password"
           label="Password"
           extra={`At least ${MIN_PASSWORD_LENGTH} characters.`}
-          rules={[
-            { required: true, message: 'Choose a password.' },
-            { min: MIN_PASSWORD_LENGTH, message: `Use at least ${MIN_PASSWORD_LENGTH} characters.` },
-            { max: MAX_PASSWORD_LENGTH, message: `Use at most ${MAX_PASSWORD_LENGTH} characters.` },
-          ]}
+          rules={newPasswordRules}
         >
           <Input.Password autoComplete="new-password" size="large" />
         </Form.Item>

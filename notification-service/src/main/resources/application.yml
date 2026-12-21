@@ -44,8 +44,12 @@ management:
       endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
 
 account-guard:
+  # Base address of the web app, used to build links in emails
+  web-app-url: ${WEB_APP_URL:http://localhost:8090}
   mail:
     from: account-guard <no-reply@account-guard.local>
   kafka:
     verification-code-topic: notification.verification-code-requested
     login-flagged-topic: risk.login-flagged
+    password-reset-requested-topic: account.password-reset-requested
+    password-changed-topic: account.password-changed

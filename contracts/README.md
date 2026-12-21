@@ -13,3 +13,6 @@ Changing a file here is a contract change: both sides' tests must pass again.
 | `auth.login-succeeded.json` | auth-service | risk-service |
 | `risk.login-flagged.json` | risk-service | notification-service |
 | `notification.verification-code-requested.json` | web-bff | notification-service |
+| `account.password-changed.json` | auth-service | notification-service |
+| `account.sessions-revoked.json` | auth-service | web-bff |
+| `account.password-reset-requested.json` | auth-service | notification-service |

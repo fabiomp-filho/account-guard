@@ -1,9 +1,12 @@
 package com.fabiomartins.accountguard.auth.api;
 
 import com.fabiomartins.accountguard.auth.api.dto.LoginRequest;
+import com.fabiomartins.accountguard.auth.api.dto.PasswordResetConfirmation;
+import com.fabiomartins.accountguard.auth.api.dto.PasswordResetRequest;
 import com.fabiomartins.accountguard.auth.api.dto.RefreshTokenRequest;
 import com.fabiomartins.accountguard.auth.api.dto.RegisterRequest;
 import com.fabiomartins.accountguard.auth.api.dto.TokenResponse;
+import com.fabiomartins.accountguard.auth.application.AccountService;
 import com.fabiomartins.accountguard.auth.application.AuthService;
 import com.fabiomartins.accountguard.auth.application.LoginCommand;
 import com.fabiomartins.accountguard.auth.application.UserService;
@@ -23,10 +26,12 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserService userService;
+    private final AccountService accountService;
 
-    public AuthController(AuthService authService, UserService userService) {
+    public AuthController(AuthService authService, UserService userService, AccountService accountService) {
         this.authService = authService;
         this.userService = userService;
+        this.accountService = accountService;
     }
 
     /** Always 202 with no body, whether or not the email was already registered. */
@@ -50,6 +55,19 @@ public class AuthController {
     @PostMapping("/refresh")
     public TokenResponse refresh(@Valid @RequestBody RefreshTokenRequest request) {
         return TokenResponse.from(authService.refresh(request.refreshToken()));
+    }
+
+    /** Always 202 with no body, whether or not the email has an account. */
+    @PostMapping("/password-resets")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
+        accountService.requestPasswordReset(request.email());
+    }
+
+    @PostMapping("/password-resets/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@Valid @RequestBody PasswordResetConfirmation request) {
+        accountService.resetPassword(request.token(), request.newPassword());
     }
 
     @PostMapping("/logout")

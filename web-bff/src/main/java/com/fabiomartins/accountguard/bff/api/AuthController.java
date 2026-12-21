@@ -1,9 +1,12 @@
 package com.fabiomartins.accountguard.bff.api;
 
 import com.fabiomartins.accountguard.bff.api.dto.LoginRequest;
+import com.fabiomartins.accountguard.bff.api.dto.PasswordResetConfirmation;
+import com.fabiomartins.accountguard.bff.api.dto.PasswordResetRequest;
 import com.fabiomartins.accountguard.bff.api.dto.RegisterRequest;
 import com.fabiomartins.accountguard.bff.api.dto.VerificationRequiredResponse;
 import com.fabiomartins.accountguard.bff.api.dto.VerifyCodeRequest;
+import com.fabiomartins.accountguard.bff.application.AccountSecurityService;
 import com.fabiomartins.accountguard.bff.application.InvalidVerificationCodeException;
 import com.fabiomartins.accountguard.bff.application.LoginCommand;
 import com.fabiomartins.accountguard.bff.application.LoginRejectedException;
@@ -47,17 +50,20 @@ public class AuthController {
     private final SessionTokenStore tokenStore;
     private final SessionPendingSignInStore pendingStore;
     private final DeviceCookie deviceCookie;
+    private final AccountSecurityService securityService;
 
     public AuthController(SignInService signInService,
                           SessionAuthenticator sessionAuthenticator,
                           SessionTokenStore tokenStore,
                           SessionPendingSignInStore pendingStore,
-                          DeviceCookie deviceCookie) {
+                          DeviceCookie deviceCookie,
+                          AccountSecurityService securityService) {
         this.signInService = signInService;
         this.sessionAuthenticator = sessionAuthenticator;
         this.tokenStore = tokenStore;
         this.pendingStore = pendingStore;
         this.deviceCookie = deviceCookie;
+        this.securityService = securityService;
     }
 
     /** Same answer whether or not the email already had an account. */
@@ -135,6 +141,20 @@ public class AuthController {
         if (session != null) {
             tokenStore.find(session).ifPresent(signInService::logout);
         }
+        sessionAuthenticator.signOut(httpRequest);
+    }
+
+    /** Always 202: the answer does not reveal whether the email has an account. */
+    @PostMapping("/password-resets")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestPasswordReset(@Valid @RequestBody PasswordResetRequest request) {
+        securityService.requestPasswordReset(request.email());
+    }
+
+    @PostMapping("/password-resets/confirm")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void resetPassword(@Valid @RequestBody PasswordResetConfirmation request, HttpServletRequest httpRequest) {
+        securityService.resetPassword(request.token(), request.newPassword());
         sessionAuthenticator.signOut(httpRequest);
     }
 }

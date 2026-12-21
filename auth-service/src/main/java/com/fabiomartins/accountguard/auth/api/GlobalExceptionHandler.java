@@ -1,7 +1,9 @@
 package com.fabiomartins.accountguard.auth.api;
 
 import com.fabiomartins.accountguard.auth.application.exception.InvalidCredentialsException;
+import com.fabiomartins.accountguard.auth.application.exception.InvalidCurrentPasswordException;
 import com.fabiomartins.accountguard.auth.application.exception.InvalidRefreshTokenException;
+import com.fabiomartins.accountguard.auth.application.exception.InvalidResetTokenException;
 import com.fabiomartins.accountguard.auth.application.exception.UserNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -15,6 +17,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler({InvalidCredentialsException.class, InvalidRefreshTokenException.class})
     public ProblemDetail handleUnauthorized(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
+    }
+
+    @ExceptionHandler({InvalidCurrentPasswordException.class, InvalidResetTokenException.class})
+    public ProblemDetail handleBadAccountRequest(RuntimeException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
     @ExceptionHandler(UserNotFoundException.class)

@@ -9,6 +9,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -39,6 +40,8 @@ public class SessionAuthenticator {
         HttpSession session = renewSession(request);
         tokenStore.save(session, tokens);
         deviceId.ifPresent(id -> deviceStore.save(session, id));
+        // Indexes the session by user, so all of a user's sessions can be ended at once
+        session.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, user.id().toString());
 
         SecurityContext context = contextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(user.id().toString(), null, List.of()));

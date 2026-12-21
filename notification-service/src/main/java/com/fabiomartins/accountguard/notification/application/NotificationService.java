@@ -18,6 +18,14 @@ public class NotificationService {
         sender.send(composer.verificationCode(request));
     }
 
+    public void sendPasswordReset(PasswordResetEmail request) {
+        sender.send(composer.passwordReset(request));
+    }
+
+    public void sendPasswordChanged(PasswordChangedNotice notice) {
+        sender.send(composer.passwordChanged(notice));
+    }
+
     public void sendNewSignInAlert(NewSignInAlert alert) {
         sender.send(composer.newSignIn(alert));
     }

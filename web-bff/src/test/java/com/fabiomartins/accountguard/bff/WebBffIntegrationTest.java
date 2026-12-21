@@ -2,6 +2,7 @@ package com.fabiomartins.accountguard.bff;
 
 import com.fabiomartins.accountguard.bff.infrastructure.messaging.VerificationCodePublisher;
 import com.fabiomartins.accountguard.bff.infrastructure.messaging.VerificationCodeRequestedEvent;
+import com.fabiomartins.accountguard.bff.infrastructure.session.UserSessionTerminator;
 import com.fabiomartins.accountguard.bff.infrastructure.web.EdgeHeaders;
 import jakarta.servlet.http.Cookie;
 import okhttp3.mockwebserver.Dispatcher;
@@ -51,7 +52,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 + "org.springframework.boot.autoconfigure.session.SessionAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration,"
                 + "org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration",
-        "spring.kafka.admin.auto-create=false"})
+        "spring.kafka.admin.auto-create=false",
+        "spring.kafka.listener.auto-startup=false"})
 @AutoConfigureMockMvc
 class WebBffIntegrationTest {
 
@@ -63,6 +65,11 @@ class WebBffIntegrationTest {
     private static final String IDENTIFY_PATH = "/internal/v1/devices/identify";
     private static final String ASSESSMENT_PATH = "/internal/v1/login-assessments";
     private static final String OUTCOME_PATH = "/internal/v1/login-outcomes";
+    private static final String CHANGE_PASSWORD_PATH = "/api/v1/account/password";
+    private static final String SIGN_OUT_EVERYWHERE_PATH = "/api/v1/account/sign-out-everywhere";
+    private static final String PASSWORD_RESETS_PATH = "/api/v1/auth/password-resets";
+    private static final String PASSWORD_RESET_CONFIRM_PATH = "/api/v1/auth/password-resets/confirm";
+    private static final String WRONG_CURRENT_PASSWORD = "not-my-password";
     private static final String CAPTCHA_VERIFY_PATH = "/turnstile/v0/siteverify";
     private static final String VALID_CAPTCHA_TOKEN = "valid-captcha-token";
     private static final String DEVICE_COOKIE = "agd";
@@ -88,6 +95,10 @@ class WebBffIntegrationTest {
     @MockitoBean
     private VerificationCodePublisher verificationCodePublisher;
 
+    // Spring Session is off in this test; RedisSessionIntegrationTest covers ending sessions
+    @MockitoBean
+    private UserSessionTerminator userSessionTerminator;
+
     @BeforeAll
     static void startBackend() throws IOException {
         backend.setDispatcher(new Dispatcher() {
@@ -105,6 +116,18 @@ class WebBffIntegrationTest {
                 }
                 if (path.startsWith(LOGOUT_PATH)) {
                     return new MockResponse().setResponseCode(HttpStatus.NO_CONTENT.value());
+                }
+                if (path.startsWith(CHANGE_PASSWORD_PATH)) {
+                    if (request.getBody().clone().readUtf8().contains(WRONG_CURRENT_PASSWORD)) {
+                        return problem(HttpStatus.BAD_REQUEST, "Current password is incorrect");
+                    }
+                    return new MockResponse().setResponseCode(HttpStatus.NO_CONTENT.value());
+                }
+                if (path.startsWith(SIGN_OUT_EVERYWHERE_PATH) || path.startsWith(PASSWORD_RESET_CONFIRM_PATH)) {
+                    return new MockResponse().setResponseCode(HttpStatus.NO_CONTENT.value());
+                }
+                if (path.startsWith(PASSWORD_RESETS_PATH)) {
+                    return new MockResponse().setResponseCode(HttpStatus.ACCEPTED.value());
                 }
                 if (path.startsWith(PROFILE_PATH)) {
                     return json(USER_JSON);
@@ -342,6 +365,61 @@ class WebBffIntegrationTest {
     }
 
     @Test
+    void changingThePasswordForwardsTheAccessTokenAndEndsTheSession() throws Exception {
+        MockHttpSession session = signIn();
+
+        mockMvc.perform(withCsrf(post("/bff/account/password").session(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"s3cret-password\",\"newPassword\":\"brand-new-passphrase\"}"))
+                .andExpect(status().isNoContent());
+
+        RecordedRequest forwarded = backendRequest(CHANGE_PASSWORD_PATH);
+        assertThat(forwarded.getHeader(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer access-1");
+        assertThat(forwarded.getBody().readUtf8()).contains("brand-new-passphrase");
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void wrongCurrentPasswordKeepsTheSession() throws Exception {
+        MockHttpSession session = signIn();
+
+        mockMvc.perform(withCsrf(post("/bff/account/password").session(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"" + WRONG_CURRENT_PASSWORD + "\",\"newPassword\":\"brand-new-passphrase\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Current password is incorrect"));
+
+        assertThat(session.isInvalid()).isFalse();
+    }
+
+    @Test
+    void signOutEverywhereEndsThisSessionToo() throws Exception {
+        MockHttpSession session = signIn();
+
+        mockMvc.perform(withCsrf(post("/bff/account/sign-out-everywhere").session(session)))
+                .andExpect(status().isNoContent());
+
+        assertThat(backendRequest(SIGN_OUT_EVERYWHERE_PATH).getHeader(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer access-1");
+        assertThat(session.isInvalid()).isTrue();
+    }
+
+    @Test
+    void passwordResetWorksWithoutASession() throws Exception {
+        mockMvc.perform(withCsrf(post("/bff/auth/password-resets"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"jane@example.com\"}"))
+                .andExpect(status().isAccepted());
+        mockMvc.perform(withCsrf(post("/bff/auth/password-resets/confirm"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"reset-token\",\"newPassword\":\"brand-new-passphrase\"}"))
+                .andExpect(status().isNoContent());
+
+        // The confirm path shares the request path's prefix: the first match is the request
+        assertThat(backendRequests(PASSWORD_RESETS_PATH).getFirst().getBody().readUtf8()).contains("jane@example.com");
+        assertThat(backendRequest(PASSWORD_RESET_CONFIRM_PATH).getBody().readUtf8()).contains("reset-token");
+    }
+
+    @Test
     void responsesCarryContentSecurityPolicy() throws Exception {
         mockMvc.perform(get("/bff/session"))
                 .andExpect(status().isUnauthorized())
@@ -362,6 +440,11 @@ class WebBffIntegrationTest {
                 .header(EdgeHeaders.CSRF_HEADER, csrf.getValue())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"code\":\"" + code + "\"}");
+    }
+
+    private MockHttpServletRequestBuilder withCsrf(MockHttpServletRequestBuilder request) throws Exception {
+        Cookie csrf = csrfCookie();
+        return request.cookie(csrf).header(EdgeHeaders.CSRF_HEADER, csrf.getValue());
     }
 
     private MockHttpSession signIn() throws Exception {
