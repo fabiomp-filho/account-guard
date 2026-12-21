@@ -10,6 +10,10 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Each Spring Cloud release train targets one Spring Boot line (2025.1 = Boot 4),
+      # so only patch releases of the current train are safe
+      - dependency-name: "org.springframework.cloud:spring-cloud-dependencies"
+        update-types: ["version-update:semver-minor"]
     groups:
       maven:
         patterns: ["*"]
@@ -42,6 +46,9 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # The JDK is part of the maven image tag (3.9-eclipse-temurin-21); a tag change can
+      # move the build to a non-LTS JDK, so this image is upgraded by hand
+      - dependency-name: "maven"
     groups:
       docker:
         patterns: ["*"]
